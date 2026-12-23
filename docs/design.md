@@ -308,12 +308,12 @@ SEARCH_MAX_RESULTS=5
 | POST | `/api/auth/login` | 同上请求；成功 200 返回 token；失败 401 `用户名或密码错误` |
 | GET | `/api/auth/me` | 返回当前用户 `{id,username,created_at}` |
 | GET | `/api/conversations` | 当前用户会话列表，按 `updated_at DESC, id DESC`；项含 `id,title,created_at,updated_at` |
-| POST | `/api/conversations` | 新建会话，返回 201 和会话对象（标题 `新对话`，可选接受 `title` 但前端不传） |
+| POST | `/api/conversations` | 新建空会话，返回 201 和会话对象（标题固定为 `新对话`） |
 | GET | `/api/conversations/{id}` | 返回会话及按 `id ASC` 的消息列表；非本人或不存在返回 404 |
 | PATCH | `/api/conversations/{id}` | 请求 `{title}`，去掉首尾空白后 1–100 字符；返回更新后的会话 |
 | DELETE | `/api/conversations/{id}` | 删除会话及消息，返回 204；非本人或不存在返回 404 |
 | POST | `/api/conversations/{id}/messages/stream` | 发送消息并返回 `text/event-stream` |
-| POST | `/api/conversations/{id}/messages/cancel` | 请求停止当前生成流；等待后端保存已生成部分后返回 `{cancelled: bool}` |
+| POST | `/api/conversations/{id}/messages/cancel` | 请求停止当前生成流；请求体可选 `{stream_id}` 指定具体流，等待后端保存已生成部分后返回 `{cancelled: bool}` |
 
 **发送消息请求体**
 

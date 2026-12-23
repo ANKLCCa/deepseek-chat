@@ -37,6 +37,7 @@ export default function ChatPage() {
   );
   const [thinking, setThinking] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
+  const [draftAttempt, setDraftAttempt] = useState(0);
   const draftPromiseRef = useRef<Promise<Conversation> | null>(null);
 
   useEffect(() => {
@@ -69,6 +70,7 @@ export default function ChatPage() {
     promise
       .then((conv) => {
         if (!active) return;
+        setPageError(null);
         setConversations((prev) => [conv, ...prev.filter((c) => c.id !== conv.id)]);
         navigate(`/chat/${conv.id}`, { replace: true });
       })
@@ -82,9 +84,13 @@ export default function ChatPage() {
     return () => {
       active = false;
     };
-  }, [activeId, navigate]);
+  }, [activeId, navigate, draftAttempt]);
 
-  const { messages, isStreaming, loadingHistory, chatError, sendMessage, stop } = useChat({
+  useEffect(() => {
+    setPageError(null);
+  }, [activeId]);
+
+  const { messages, isStreaming, loadingHistory, historyReady, chatError, sendMessage, stop } = useChat({
     conversationId: activeId,
     onCreateConversation: createConversation,
     onConversationCreated: (conv) => {
@@ -120,11 +126,13 @@ export default function ChatPage() {
   }
 
   async function handleRename(id: number, title: string) {
+    setPageError(null);
     const updated = await renameConversation(id, title);
-    setConversations((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    setConversations((prev) => [updated, ...prev.filter((c) => c.id !== id)]);
   }
 
   async function handleDelete(id: number) {
+    setPageError(null);
     await deleteConversation(id);
     setConversations((prev) => prev.filter((c) => c.id !== id));
     if (activeId === id) navigate("/chat");
@@ -149,6 +157,7 @@ export default function ChatPage() {
         user={user}
         conversations={conversations}
         activeId={activeId}
+        busyId={isStreaming ? activeId : null}
         loading={loading}
         open={mobileOpen}
         onClose={() => setMobileOpen(false)}
@@ -178,8 +187,24 @@ export default function ChatPage() {
         )}
 
         {!ready ? (
-          <section className="flex flex-1 items-center justify-center text-sm text-gray-400">
-            正在新建对话…
+          <section className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center text-sm text-gray-500">
+            {pageError ? (
+              <>
+                <p>新建对话失败，请重试。</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageError(null);
+                    setDraftAttempt((value) => value + 1);
+                  }}
+                  className="rounded-lg bg-brand px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-dark"
+                >
+                  重试
+                </button>
+              </>
+            ) : (
+              <p>正在新建对话…</p>
+            )}
           </section>
         ) : showMessages ? (
           <MessageList
@@ -201,7 +226,9 @@ export default function ChatPage() {
         {ready && (
           <div className="shrink-0 bg-white pt-2">
             <Composer
+              key={activeId}
               isStreaming={isStreaming}
+              disabled={!historyReady || loadingHistory}
               model={model}
               models={models}
               thinking={thinking}

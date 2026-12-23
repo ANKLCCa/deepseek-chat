@@ -27,7 +27,7 @@
 ## 审查重点（Review Focus）
 
 1. **中文输入法组合输入时按 Enter**：用户正在用拼音输入法选词，按 Enter 不应发送消息。由任务 4 的 `composer.test.tsx::IME composing 时 Enter 不发送` 钉住。
-2. **越权访问他人会话**：用户 B 读取、重命名、删除或向用户 A 的会话发消息，必须返回 404 且不产生任何数据变化。由任务 3 的 `test_conversations.py::test_other_users_conversation_is_hidden` 与任务 4 的 `test_chat_stream.py::test_stream_other_users_conversation_returns_404` 钉住。
+2. **越权访问他人会话**：用户 B 读取、重命名、删除或向用户 A 的会话发消息，必须返回 404 且不产生任何数据变化。由任务 3 的 `test_conversations.py::test_other_users_conversation_is_hidden` 与任务 4 的 `test_chat_stream.py::test_stream_requires_auth_and_ownership` 钉住。
 3. **流式生成中停止/切换会话**：点击停止后应中止请求，保留已生成部分并标记“已停止生成”，后端保存为 `stopped`，刷新不报错。由任务 4 的 `test_chat_stream.py::test_closed_generator_saves_stopped_partial` 与任务 7 的 `chat.spec.ts::停止生成保留部分内容` 钉住。
 4. **联网搜索不可用**：无 Key、超时或上游报错时不能卡死或丢掉回答，必须发 `notice` 并继续生成。由任务 6 的 `test_chat_search.py::test_search_failure_emits_notice_and_still_answers` 钉住。
 5. **空输入与 Markdown 中的恶意 HTML**：纯空白消息必须被前后端拒绝；模型输出里的 `<script>` / `onerror` 只能作为文本显示。由任务 4 的 `test_chat_stream.py::test_blank_content_rejected`、`composer.test.tsx::空白内容不发送` 与 `markdown.test.tsx::不渲染原始 HTML` 钉住。

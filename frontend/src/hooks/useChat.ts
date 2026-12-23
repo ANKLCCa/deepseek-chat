@@ -23,30 +23,49 @@ export interface UseChatResult {
   messages: ChatMessageView[];
   isStreaming: boolean;
   loadingHistory: boolean;
+  historyReady: boolean;
   chatError: string | null;
   sendMessage: (content: string, options: SendOptions) => Promise<void>;
   stop: () => void;
   clearError: () => void;
 }
 
+function newStreamId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function toMessage(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback;
+}
+
+function findLastAssistantIndex(messages: ChatMessageView[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "assistant") return i;
+  }
+  return -1;
 }
 
 function updateLastAssistant(
   messages: ChatMessageView[],
   updater: (message: ChatMessageView) => ChatMessageView,
 ): ChatMessageView[] {
-  let index = -1;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === "assistant") {
-      index = i;
-      break;
-    }
-  }
+  const index = findLastAssistantIndex(messages);
   if (index === -1) return messages;
   const next = messages.slice();
   next[index] = updater(next[index]);
+  return next;
+}
+
+function stopLastAssistant(messages: ChatMessageView[]): ChatMessageView[] {
+  const index = findLastAssistantIndex(messages);
+  if (index === -1) return messages;
+  const last = messages[index];
+  if (!last.content) return messages.filter((_, i) => i !== index);
+  const next = messages.slice();
+  next[index] = { ...last, pending: false, status: "stopped" };
   return next;
 }
 
@@ -70,9 +89,12 @@ export function useChat({
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(conversationId !== null);
+  const [historyReady, setHistoryReady] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const streamingConversationIdRef = useRef<number | null>(null);
+  const activeStreamIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const stopRequestedRef = useRef(false);
 
   const cancelActiveStream = useCallback(() => {
     const activeId = streamingConversationIdRef.current;
@@ -82,13 +104,16 @@ export function useChat({
       controller.abort();
       return;
     }
-    void cancelStream(activeId)
+    stopRequestedRef.current = true;
+    const streamId = activeStreamIdRef.current;
+    void cancelStream(activeId, streamId)
       .catch(() => {})
       .finally(() => controller.abort());
   }, []);
 
   useEffect(() => {
     if (conversationId !== null && streamingConversationIdRef.current === conversationId) {
+      setHistoryReady(true);
       return;
     }
     if (abortRef.current) {
@@ -96,8 +121,10 @@ export function useChat({
       abortRef.current = null;
     }
     streamingConversationIdRef.current = null;
+    activeStreamIdRef.current = null;
     setIsStreaming(false);
     setChatError(null);
+    setHistoryReady(false);
 
     if (conversationId === null) {
       setMessages([]);
@@ -109,7 +136,9 @@ export function useChat({
     setLoadingHistory(true);
     getConversation(conversationId)
       .then((detail) => {
-        if (!cancelled) setMessages(detail.messages);
+        if (cancelled) return;
+        setMessages(detail.messages);
+        setHistoryReady(true);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -128,11 +157,13 @@ export function useChat({
     return () => {
       const activeId = streamingConversationIdRef.current;
       const controller = abortRef.current;
+      const streamId = activeStreamIdRef.current;
       streamingConversationIdRef.current = null;
+      activeStreamIdRef.current = null;
       abortRef.current = null;
       if (!controller) return;
       if (activeId !== null) {
-        void cancelStream(activeId)
+        void cancelStream(activeId, streamId)
           .catch(() => {})
           .finally(() => controller.abort());
       } else {
@@ -144,6 +175,7 @@ export function useChat({
   const sendMessage = useCallback(
     async (content: string, options: SendOptions) => {
       if (isStreaming || abortRef.current) return;
+      if (conversationId !== null && !historyReady) return;
 
       let id = conversationId;
       if (id === null) {
@@ -160,6 +192,9 @@ export function useChat({
         streamingConversationIdRef.current = id;
       }
       const targetId = id;
+      const streamId = newStreamId();
+      activeStreamIdRef.current = streamId;
+      stopRequestedRef.current = false;
       const now = Date.now();
       const createdAt = new Date().toISOString();
       const userView: ChatMessageView = {
@@ -196,14 +231,28 @@ export function useChat({
       let sawError = false;
       let sawStopped = false;
 
+      const cleanup = () => {
+        setIsStreaming(false);
+        if (abortRef.current === controller) abortRef.current = null;
+        activeStreamIdRef.current = null;
+        stopRequestedRef.current = false;
+        onTurnFinished(targetId);
+      };
+
       try {
         await streamChat(
           targetId,
-          { content, model: options.model, thinking: options.thinking, web_search: options.webSearch },
+          {
+            content,
+            model: options.model,
+            thinking: options.thinking,
+            web_search: options.webSearch,
+            stream_id: streamId,
+          },
           {
             signal: controller.signal,
             onEvent: (event) => {
-              if (streamingConversationIdRef.current !== targetId) return;
+              if (abortRef.current !== controller) return;
               if (event.type === "title") {
                 onTitleUpdated(targetId, event.title);
               } else if (event.type === "sources") {
@@ -241,13 +290,7 @@ export function useChat({
               } else if (event.type === "stopped") {
                 sawStopped = true;
                 setMessages((prev) => {
-                  let index = -1;
-                  for (let i = prev.length - 1; i >= 0; i--) {
-                    if (prev[i].role === "assistant") {
-                      index = i;
-                      break;
-                    }
-                  }
+                  const index = findLastAssistantIndex(prev);
                   if (index === -1) return prev;
                   const last = prev[index];
                   if (!last.content) return prev.filter((_, i) => i !== index);
@@ -275,23 +318,9 @@ export function useChat({
           },
         );
       } catch (err) {
-        if (streamingConversationIdRef.current !== targetId) return;
+        if (abortRef.current !== controller) return;
         if (isAbortError(err)) {
-          setMessages((prev) => {
-            let index = -1;
-            for (let i = prev.length - 1; i >= 0; i--) {
-              if (prev[i].role === "assistant") {
-                index = i;
-                break;
-              }
-            }
-            if (index === -1) return prev;
-            const last = prev[index];
-            if (!last.content) return prev.filter((_, i) => i !== index);
-            const next = prev.slice();
-            next[index] = { ...last, pending: false, status: "stopped" };
-            return next;
-          });
+          if (!sawDone) setMessages((prev) => stopLastAssistant(prev));
         } else {
           setMessages((prev) =>
             updateLastAssistant(prev, (message) => ({
@@ -301,28 +330,29 @@ export function useChat({
             })),
           );
         }
-        setIsStreaming(false);
-        abortRef.current = null;
-        onTurnFinished(targetId);
+        cleanup();
         return;
       }
 
-      if (streamingConversationIdRef.current !== targetId) return;
+      if (abortRef.current !== controller) return;
       if (!sawDone && !sawError && !sawStopped) {
-        setMessages((prev) =>
-          updateLastAssistant(prev, (message) => ({
-            ...message,
-            pending: false,
-            error: "连接意外中断，请重试",
-          })),
-        );
+        if (stopRequestedRef.current) {
+          setMessages((prev) => stopLastAssistant(prev));
+        } else {
+          setMessages((prev) =>
+            updateLastAssistant(prev, (message) => ({
+              ...message,
+              pending: false,
+              error: "连接意外中断，请重试",
+            })),
+          );
+        }
       }
-      setIsStreaming(false);
-      abortRef.current = null;
-      onTurnFinished(targetId);
+      cleanup();
     },
     [
       conversationId,
+      historyReady,
       isStreaming,
       onConversationCreated,
       onCreateConversation,
@@ -335,5 +365,14 @@ export function useChat({
   const stop = cancelActiveStream;
   const clearError = useCallback(() => setChatError(null), []);
 
-  return { messages, isStreaming, loadingHistory, chatError, sendMessage, stop, clearError };
+  return {
+    messages,
+    isStreaming,
+    loadingHistory,
+    historyReady,
+    chatError,
+    sendMessage,
+    stop,
+    clearError,
+  };
 }

@@ -1,9 +1,12 @@
 import json
 import logging
+import queue
+import threading
 from dataclasses import dataclass
 from typing import Iterator, Literal
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -17,11 +20,12 @@ from app.services.conversation_service import (
     build_auto_title,
     get_conversation_or_raise,
 )
-from app.services.llm.base import ChatMessage, LLMError, LLMProvider
+from app.services.llm.base import ChatMessage, LLMError, LLMProvider, StreamChunk
 from app.services.search.base import SearchProvider
 from app.services.stream_cancel import CancelToken, release_cancel_token
 
 logger = logging.getLogger(__name__)
+_SENTINEL = object()
 
 
 @dataclass
@@ -37,6 +41,56 @@ class PreparedChat:
 
 def sse_event(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _iter_with_cancel(
+    source: Iterator[StreamChunk], cancel_token: CancelToken | None
+) -> Iterator[StreamChunk]:
+    """Iterate a blocking provider on a daemon thread so cancellation is prompt."""
+    if cancel_token is None:
+        yield from source
+        return
+
+    items: queue.Queue = queue.Queue(maxsize=16)
+
+    def put(item: object, *, respect_cancel: bool = True) -> bool:
+        while True:
+            if respect_cancel and cancel_token.event.is_set():
+                return False
+            try:
+                items.put(item, timeout=0.05)
+                return True
+            except queue.Full:
+                continue
+
+    def producer() -> None:
+        try:
+            for chunk in source:
+                if cancel_token.event.is_set():
+                    break
+                if not put(chunk):
+                    break
+                if cancel_token.event.is_set():
+                    break
+        except BaseException as exc:  # noqa: BLE001 - forwarded to the consumer
+            put(exc, respect_cancel=False)
+        finally:
+            put(_SENTINEL, respect_cancel=False)
+
+    threading.Thread(target=producer, daemon=True).start()
+
+    while True:
+        if cancel_token.event.is_set():
+            return
+        try:
+            item = items.get(timeout=0.05)
+        except queue.Empty:
+            continue
+        if item is _SENTINEL:
+            return
+        if isinstance(item, BaseException):
+            raise item
+        yield item
 
 
 def prepare_chat(
@@ -123,7 +177,14 @@ def _persist_assistant(
     status: str,
     reasoning: str | None = None,
     sources: list[dict] | None = None,
-) -> int:
+) -> int | None:
+    conversation = db.get(Conversation, prepared.conversation_id)
+    if conversation is None:
+        logger.info(
+            "conversation %s was deleted during streaming; skipping assistant save",
+            prepared.conversation_id,
+        )
+        return None
     message = Message(
         conversation_id=prepared.conversation_id,
         role="assistant",
@@ -136,10 +197,15 @@ def _persist_assistant(
         status=status,
     )
     db.add(message)
-    conversation = db.get(Conversation, prepared.conversation_id)
-    if conversation is not None:
-        conversation.updated_at = utcnow_naive()
-    db.commit()
+    conversation.updated_at = utcnow_naive()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        logger.warning(
+            "conversation %s disappeared before assistant save", prepared.conversation_id, exc_info=True
+        )
+        return None
     db.refresh(message)
     return message.id
 
@@ -149,24 +215,39 @@ def stream_chat_events(
     llm: LLMProvider,
     search: SearchProvider | None = None,
     cancel_token: CancelToken | None = None,
+    cancel_key: str | int | None = None,
 ) -> Iterator[str]:
     settings = get_settings()
     db = SessionLocal()
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
+    sources_payload: list[dict] | None = None
 
     def is_cancelled() -> bool:
         return cancel_token is not None and cancel_token.event.is_set()
+
+    def finish_stopped() -> str:
+        message_id = None
+        if content_parts:
+            message_id = _persist_assistant(
+                db,
+                prepared,
+                content="".join(content_parts),
+                reasoning="".join(reasoning_parts) or None,
+                sources=sources_payload,
+                status="stopped",
+            )
+        return sse_event({"type": "stopped", "message_id": message_id})
 
     try:
         if prepared.auto_title:
             yield sse_event({"type": "title", "title": prepared.auto_title})
 
         if is_cancelled():
+            yield finish_stopped()
             return
 
         messages = prepared.messages
-        sources_payload: list[dict] | None = None
         if prepared.web_search:
             search_ok = False
             results = []
@@ -177,6 +258,7 @@ def stream_chat_events(
                 except Exception:
                     logger.warning("web search failed; continuing without search context", exc_info=True)
             if is_cancelled():
+                yield finish_stopped()
                 return
             if search_ok:
                 items = [
@@ -190,39 +272,24 @@ def stream_chat_events(
                 yield sse_event({"type": "notice", "message": "联网搜索暂不可用，已跳过搜索继续回答"})
 
         if is_cancelled():
+            yield finish_stopped()
             return
 
         try:
-            cancelled = False
-            for chunk in llm.stream_chat(
+            source = llm.stream_chat(
                 model_key=prepared.model_key,
                 messages=messages,
                 thinking=prepared.thinking,
-            ):
-                if is_cancelled():
-                    cancelled = True
-                    break
+            )
+            for chunk in _iter_with_cancel(source, cancel_token):
                 if chunk.kind == "reasoning":
                     reasoning_parts.append(chunk.text)
                     yield sse_event({"type": "reasoning", "text": chunk.text})
                 else:
                     content_parts.append(chunk.text)
                     yield sse_event({"type": "content", "text": chunk.text})
-                if is_cancelled():
-                    cancelled = True
-                    break
-            if cancelled:
-                message_id = None
-                if content_parts:
-                    message_id = _persist_assistant(
-                        db,
-                        prepared,
-                        content="".join(content_parts),
-                        reasoning="".join(reasoning_parts) or None,
-                        sources=sources_payload,
-                        status="stopped",
-                    )
-                yield sse_event({"type": "stopped", "message_id": message_id})
+            if is_cancelled():
+                yield finish_stopped()
                 return
         except GeneratorExit:
             if content_parts:
@@ -236,6 +303,9 @@ def stream_chat_events(
                 )
             raise
         except LLMError as exc:
+            if is_cancelled():
+                yield finish_stopped()
+                return
             if content_parts:
                 _persist_assistant(
                     db,
@@ -248,6 +318,9 @@ def stream_chat_events(
             yield sse_event({"type": "error", "message": str(exc) or "模型服务暂时不可用，请稍后重试"})
             return
         except Exception:
+            if is_cancelled():
+                yield finish_stopped()
+                return
             logger.exception("chat stream failed")
             if content_parts:
                 _persist_assistant(
@@ -274,8 +347,13 @@ def stream_chat_events(
             sources=sources_payload,
             status="completed",
         )
+        if message_id is None:
+            return
         yield sse_event({"type": "done", "message_id": message_id})
     finally:
         db.close()
         if cancel_token is not None:
-            release_cancel_token(prepared.conversation_id, cancel_token)
+            release_cancel_token(
+                cancel_key if cancel_key is not None else prepared.conversation_id,
+                cancel_token,
+            )

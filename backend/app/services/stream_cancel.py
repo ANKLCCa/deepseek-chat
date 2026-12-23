@@ -9,19 +9,19 @@ class CancelToken:
 
 
 _lock = threading.Lock()
-_tokens: dict[int, CancelToken] = {}
+_tokens: dict[str | int, CancelToken] = {}
 
 
-def register_cancel_token(conversation_id: int) -> CancelToken:
+def register_cancel_token(key: str | int) -> CancelToken:
     token = CancelToken()
     with _lock:
-        _tokens[conversation_id] = token
+        _tokens[key] = token
     return token
 
 
-def cancel_stream(conversation_id: int, timeout: float = 2.0) -> bool:
+def cancel_stream(key: str | int, timeout: float = 2.0) -> bool:
     with _lock:
-        token = _tokens.get(conversation_id)
+        token = _tokens.get(key)
     if token is None:
         return False
     token.event.set()
@@ -29,8 +29,8 @@ def cancel_stream(conversation_id: int, timeout: float = 2.0) -> bool:
     return True
 
 
-def release_cancel_token(conversation_id: int, token: CancelToken) -> None:
+def release_cancel_token(key: str | int, token: CancelToken) -> None:
     with _lock:
-        if _tokens.get(conversation_id) is token:
-            _tokens.pop(conversation_id, None)
+        if _tokens.get(key) is token:
+            _tokens.pop(key, None)
     token.done.set()

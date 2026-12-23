@@ -390,3 +390,131 @@ def test_cancel_requires_ownership(client):
     r = client.post(f"/api/conversations/{cid}/messages/cancel", headers=bob_headers)
     assert r.status_code == 404
     assert r.json()["detail"] == "会话不存在"
+
+
+def test_cancel_before_llm_emits_stopped_null(client):
+    from app.services.stream_cancel import register_cancel_token
+
+    uid, headers = register(client)
+    cid = create_conversation(client, headers)
+    with SessionLocal() as db:
+        prepared = prepare_chat(db, uid, cid, "提前停止", "flash")
+
+    class ForbiddenProvider:
+        def stream_chat(self, *, model_key, messages, thinking=False):
+            raise AssertionError("LLM should not be called after cancel")
+            yield  # pragma: no cover
+
+    token = register_cancel_token(cid)
+    events = stream_chat_events(prepared, ForbiddenProvider(), cancel_token=token)
+    assert json.loads(next(events)[5:].strip())["type"] == "title"
+    token.event.set()
+    rest = [json.loads(item[5:].strip()) for item in events]
+    assert rest == [{"type": "stopped", "message_id": None}]
+    assert [m.role for m in messages_of(cid)] == ["user"]
+
+
+def test_cancel_during_search_emits_stopped_null(client):
+    from app.services.search.base import SearchResult
+    from app.services.stream_cancel import register_cancel_token
+
+    uid, headers = register(client)
+    cid = create_conversation(client, headers)
+    with SessionLocal() as db:
+        prepared = prepare_chat(db, uid, cid, "搜索中停止", "flash", web_search=True)
+
+    token = register_cancel_token(cid)
+
+    class CancelDuringSearch:
+        def search(self, query, max_results):
+            token.event.set()
+            return [SearchResult("标题", "https://example.com", "摘要")]
+
+    class ForbiddenProvider:
+        def stream_chat(self, *, model_key, messages, thinking=False):
+            raise AssertionError("LLM should not be called after cancel")
+            yield  # pragma: no cover
+
+    events = stream_chat_events(
+        prepared, ForbiddenProvider(), CancelDuringSearch(), cancel_token=token
+    )
+    assert json.loads(next(events)[5:].strip())["type"] == "title"
+    rest = [json.loads(item[5:].strip()) for item in events]
+    assert rest == [{"type": "stopped", "message_id": None}]
+    assert [m.role for m in messages_of(cid)] == ["user"]
+
+
+def test_blocking_provider_cancel_returns_promptly_and_saves_stopped(client):
+    import threading
+    import time
+
+    from app.services.stream_cancel import register_cancel_token
+
+    uid, headers = register(client)
+    cid = create_conversation(client, headers)
+    with SessionLocal() as db:
+        prepared = prepare_chat(db, uid, cid, "阻塞流", "flash")
+
+    release = threading.Event()
+
+    class BlockingProvider:
+        def stream_chat(self, *, model_key, messages, thinking=False):
+            yield StreamChunk("content", "第一段")
+            release.wait(2.0)
+            yield StreamChunk("content", "不应收到")
+
+    token = register_cancel_token(cid)
+    events = stream_chat_events(prepared, BlockingProvider(), cancel_token=token)
+    rest: list[dict] = []
+    worker = threading.Thread(target=lambda: rest.extend(json.loads(item[5:].strip()) for item in events))
+    try:
+        assert json.loads(next(events)[5:].strip())["type"] == "title"
+        assert json.loads(next(events)[5:].strip()) == {"type": "content", "text": "第一段"}
+        worker.start()
+        time.sleep(0.15)  # generator is now blocked inside the provider's next chunk
+        token.event.set()
+        started = time.monotonic()
+        worker.join(timeout=1.0)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+        worker.join(timeout=3.0)
+
+    assert not worker.is_alive()
+    assert elapsed < 0.5
+    assert len(rest) == 1
+    assert rest[0]["type"] == "stopped"
+    assert isinstance(rest[0]["message_id"], int)
+    assistant = messages_of(cid)[-1]
+    assert assistant.status == "stopped"
+    assert assistant.content == "第一段"
+
+
+def test_cancel_token_keys_are_independent():
+    from app.services.stream_cancel import cancel_stream, register_cancel_token, release_cancel_token
+
+    first = register_cancel_token("stream:first")
+    second = register_cancel_token("stream:second")
+    try:
+        assert cancel_stream("stream:first", timeout=0.05) is True
+        assert first.event.is_set() is True
+        assert second.event.is_set() is False
+    finally:
+        release_cancel_token("stream:first", first)
+        release_cancel_token("stream:second", second)
+
+
+def test_validation_errors_are_chinese(client):
+    r = client.post("/api/auth/register", json={"username": "ab", "password": "secret123"})
+    assert r.status_code == 422
+    assert "用户名" in r.json()["detail"]
+    r2 = client.post("/api/auth/register", json={"username": "alice", "password": "12345"})
+    assert r2.status_code == 422
+    assert "密码" in r2.json()["detail"]
+    _, headers = register(client, "alice")
+    cid = create_conversation(client, headers)
+    r3 = client.post(
+        f"/api/conversations/{cid}/messages/stream", headers=headers, json={"content": "   ", "model": "flash"}
+    )
+    assert r3.status_code == 422
+    assert r3.json()["detail"] == "消息内容长度需为 1-8000 个字符"
