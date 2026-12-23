@@ -2,7 +2,7 @@ import time
 from typing import Iterator, Literal
 
 from app.core.config import Settings
-from app.services.llm.base import ChatMessage
+from app.services.llm.base import ChatMessage, StreamChunk
 
 
 class MockLLMProvider:
@@ -36,12 +36,25 @@ class MockLLMProvider:
         *,
         model_key: Literal["flash", "pro"],
         messages: list[ChatMessage],
-    ) -> Iterator[str]:
+        thinking: bool = False,
+    ) -> Iterator[StreamChunk]:
+        delay = self._settings.mock_stream_delay_ms / 1000
+
+        if thinking:
+            reasoning_chunks = [
+                "正在分析问题：先理解用户意图，",
+                "再组织回答结构。\n",
+                "检查 Markdown 输出格式。",
+            ]
+            for piece in reasoning_chunks:
+                if delay > 0:
+                    time.sleep(delay)
+                yield StreamChunk("reasoning", piece)
+
         last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
         preview = last_user.replace("\n", " ")[:30]
         content = self._build_content(preview, self._display_name(model_key))
-        delay = self._settings.mock_stream_delay_ms / 1000
         for index in range(0, len(content), 8):
             if delay > 0:
                 time.sleep(delay)
-            yield content[index : index + 8]
+            yield StreamChunk("content", content[index : index + 8])

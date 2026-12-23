@@ -62,6 +62,7 @@ export interface ChatMessageView extends Message {
 
 export type ChatStreamEvent =
   | { type: "title"; title: string }
+  | { type: "reasoning"; text: string }
   | { type: "content"; text: string }
   | { type: "done"; message_id: number }
   | { type: "error"; message: string };

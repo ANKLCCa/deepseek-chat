@@ -19,7 +19,9 @@ def stream_chat(
     db: Session = Depends(get_db),
     llm: LLMProvider = Depends(get_llm_provider),
 ) -> StreamingResponse:
-    prepared = prepare_chat(db, current_user.id, conversation_id, payload.content, payload.model)
+    prepared = prepare_chat(
+        db, current_user.id, conversation_id, payload.content, payload.model, payload.thinking
+    )
     return StreamingResponse(
         stream_chat_events(prepared, llm),
         media_type="text/event-stream",

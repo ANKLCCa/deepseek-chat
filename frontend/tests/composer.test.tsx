@@ -15,7 +15,9 @@ function renderComposer(overrides: Partial<ComponentProps<typeof Composer>> = {}
     isStreaming: false,
     model: "flash" as ModelKey,
     models,
+    thinking: false,
     onModelChange: vi.fn(),
+    onThinkingChange: vi.fn(),
     onSend: vi.fn(),
     onStop: vi.fn(),
     ...overrides,
@@ -60,8 +62,23 @@ test("生成中显示停止按钮且禁用模型选择", async () => {
   const stop = screen.getByRole("button", { name: "停止生成" });
   expect(stop).toBeEnabled();
   expect(screen.getByLabelText("选择模型")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "深度思考" })).toBeDisabled();
   await userEvent.setup().click(stop);
   expect(props.onStop).toHaveBeenCalledTimes(1);
+});
+
+test("深度思考开关触发回调并反映按下状态", async () => {
+  const props = renderComposer();
+  const toggle = screen.getByRole("button", { name: "深度思考" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await userEvent.setup().click(toggle);
+  expect(props.onThinkingChange).toHaveBeenCalledWith(true);
+});
+
+test("thinking 为 true 时深度思考按钮处于按下状态", () => {
+  renderComposer({ thinking: true });
+  const toggle = screen.getByRole("button", { name: "深度思考" });
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
 });
 
 test("切换模型触发回调", async () => {

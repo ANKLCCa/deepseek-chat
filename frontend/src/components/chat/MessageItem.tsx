@@ -1,6 +1,7 @@
 import { formatTime } from "../../lib/format";
 import type { ChatMessageView } from "../../types";
 import MarkdownRenderer from "./MarkdownRenderer";
+import ThinkingPanel from "./ThinkingPanel";
 
 interface MessageItemProps {
   message: ChatMessageView;
@@ -18,12 +19,21 @@ export default function MessageItem({ message, modelName }: MessageItemProps) {
     );
   }
 
+  const showThinking = Boolean(message.reasoning) || (message.thinking_enabled && Boolean(message.pending));
+
   return (
     <div className="flex gap-3">
       <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e8edff] text-xs font-semibold text-brand">
         D
       </div>
       <div className="min-w-0 flex-1">
+        {showThinking && (
+          <ThinkingPanel
+            reasoning={message.reasoning || "正在思考…"}
+            isStreaming={Boolean(message.pending)}
+            defaultExpanded={Boolean(message.pending)}
+          />
+        )}
         {message.content && <MarkdownRenderer content={message.content} />}
         {message.pending && !message.content && !message.error && (
           <p className="text-sm text-gray-400">正在生成回答…</p>

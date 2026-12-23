@@ -5,6 +5,7 @@ import type { ChatStreamEvent, ModelKey } from "../types";
 export interface ChatRequest {
   content: string;
   model: ModelKey;
+  thinking: boolean;
 }
 
 export interface ChatStreamHandlers {

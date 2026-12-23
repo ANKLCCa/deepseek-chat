@@ -28,6 +28,7 @@ class PreparedChat:
     model_key: Literal["flash", "pro"]
     auto_title: str | None
     messages: list[ChatMessage]
+    thinking: bool = False
 
 
 def sse_event(payload: dict) -> str:
@@ -40,6 +41,7 @@ def prepare_chat(
     conversation_id: int,
     content: str,
     model_key: Literal["flash", "pro"],
+    thinking: bool = False,
 ) -> PreparedChat:
     settings = get_settings()
     conversation = get_conversation_or_raise(db, user_id, conversation_id)
@@ -88,6 +90,7 @@ def prepare_chat(
         model_key=model_key,
         auto_title=auto_title,
         messages=messages,
+        thinking=thinking,
     )
 
 
@@ -107,7 +110,7 @@ def _persist_assistant(
         reasoning=reasoning or None,
         sources=sources,
         model_key=prepared.model_key,
-        thinking_enabled=False,
+        thinking_enabled=prepared.thinking,
         web_search_enabled=False,
         status=status,
     )
@@ -123,27 +126,54 @@ def _persist_assistant(
 def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str]:
     db = SessionLocal()
     content_parts: list[str] = []
+    reasoning_parts: list[str] = []
     try:
         if prepared.auto_title:
             yield sse_event({"type": "title", "title": prepared.auto_title})
 
         try:
-            for chunk in llm.stream_chat(model_key=prepared.model_key, messages=prepared.messages):
-                content_parts.append(chunk)
-                yield sse_event({"type": "content", "text": chunk})
+            for chunk in llm.stream_chat(
+                model_key=prepared.model_key,
+                messages=prepared.messages,
+                thinking=prepared.thinking,
+            ):
+                if chunk.kind == "reasoning":
+                    reasoning_parts.append(chunk.text)
+                    yield sse_event({"type": "reasoning", "text": chunk.text})
+                else:
+                    content_parts.append(chunk.text)
+                    yield sse_event({"type": "content", "text": chunk.text})
         except GeneratorExit:
             if content_parts:
-                _persist_assistant(db, prepared, content="".join(content_parts), status="stopped")
+                _persist_assistant(
+                    db,
+                    prepared,
+                    content="".join(content_parts),
+                    reasoning="".join(reasoning_parts) or None,
+                    status="stopped",
+                )
             raise
         except LLMError as exc:
             if content_parts:
-                _persist_assistant(db, prepared, content="".join(content_parts), status="error")
+                _persist_assistant(
+                    db,
+                    prepared,
+                    content="".join(content_parts),
+                    reasoning="".join(reasoning_parts) or None,
+                    status="error",
+                )
             yield sse_event({"type": "error", "message": str(exc) or "模型服务暂时不可用，请稍后重试"})
             return
         except Exception:
             logger.exception("chat stream failed")
             if content_parts:
-                _persist_assistant(db, prepared, content="".join(content_parts), status="error")
+                _persist_assistant(
+                    db,
+                    prepared,
+                    content="".join(content_parts),
+                    reasoning="".join(reasoning_parts) or None,
+                    status="error",
+                )
             yield sse_event({"type": "error", "message": "服务暂时不可用，请稍后重试"})
             return
 
@@ -152,7 +182,13 @@ def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str
             yield sse_event({"type": "error", "message": "模型未返回内容，请稍后重试"})
             return
 
-        message_id = _persist_assistant(db, prepared, content=text, status="completed")
+        message_id = _persist_assistant(
+            db,
+            prepared,
+            content=text,
+            reasoning="".join(reasoning_parts) or None,
+            status="completed",
+        )
         yield sse_event({"type": "done", "message_id": message_id})
     finally:
         db.close()

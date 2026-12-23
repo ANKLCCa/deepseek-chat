@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, field_serializer, field_validator
+from pydantic import BaseModel, StrictBool, field_serializer, field_validator
 
 from app.schemas.common import ORMModel, to_utc_iso
 
@@ -33,6 +33,7 @@ class MessageOut(ORMModel):
 class ChatStreamIn(BaseModel):
     content: str
     model: Literal["flash", "pro"] = "flash"
+    thinking: StrictBool = False
 
     @field_validator("content")
     @classmethod
