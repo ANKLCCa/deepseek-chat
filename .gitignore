@@ -10,3 +10,5 @@ frontend/playwright-report/
 .DS_Store
 .superpowers/
 .idea/
+.env
+.env.docker

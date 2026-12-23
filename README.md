@@ -157,6 +157,50 @@ cd frontend
 npm run build
 ```
 
+## Docker 容器化部署
+
+项目提供 `docker-compose.yml`，一条命令启动 MySQL 5.7、FastAPI 后端与 Nginx 前端：
+
+| 服务 | 镜像/构建 | 端口 | 说明 |
+|---|---|---|---|
+| `mysql` | `mysql:5.7` | `127.0.0.1:3307 → 3306` | 数据卷 `mysql_data`，UTF-8 `utf8mb4` |
+| `backend` | `backend/Dockerfile`（python:3.13-slim） | `127.0.0.1:8000 → 8000` | 启动时自动执行 `alembic upgrade head` |
+| `frontend` | `frontend/Dockerfile`（node:24 构建 + nginx:1.27） | `${FRONTEND_PORT:-8080} → 80` | 托管静态资源并反向代理 `/api`，SSE 关闭缓冲 |
+
+前置条件：Docker Desktop（Windows）或 Docker Engine + Compose v2。
+
+```bash
+# 1. 准备环境变量（根目录 .env 不提交）
+cp .env.docker.example .env
+# 编辑 .env：至少修改 JWT_SECRET，填入 DEEPSEEK_API_KEY；
+# 如需真实联网搜索，设置 SEARCH_PROVIDER=tavily 并填写 TAVILY_API_KEY
+
+# 2. 构建并启动
+docker compose up -d --build
+
+# 3. 查看状态与日志
+docker compose ps
+docker compose logs -f backend
+
+# 4. 访问
+# 前端：http://localhost:8080
+# 后端健康检查：http://127.0.0.1:8000/api/health
+```
+
+停止与清理：
+
+```bash
+docker compose down          # 停止容器，保留 MySQL 数据卷
+docker compose down -v       # 停止并删除数据卷（会清空数据库）
+```
+
+说明：
+
+- 后端镜像以非 root 用户运行，`DEEPSEEK_THINKING_BODY` 等配置均通过根目录 `.env` 注入容器。
+- 宿主机 3306 被本机 MySQL 占用时不会冲突：Compose 将 MySQL 映射到 `127.0.0.1:3307`。
+- 该 Compose 配置面向 Linux 容器（Windows 需 Docker Desktop 的 Linux containers 模式）；MySQL 5.7 官方镜像仅提供 x86_64。
+- `.github/workflows/ci.yml` 在 GitHub Actions 中运行后端 pytest、前端 Vitest/构建，并实际执行 `docker build` 和 `docker compose config` 验证容器配置。
+
 ## 测试
 
 ### 后端测试（pytest）
