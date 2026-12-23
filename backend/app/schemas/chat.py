@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, field_serializer
+from pydantic import BaseModel, field_serializer, field_validator
 
 from app.schemas.common import ORMModel, to_utc_iso
 
@@ -27,3 +28,16 @@ class MessageOut(ORMModel):
     @field_serializer("created_at")
     def _serialize_created_at(self, value: datetime) -> str:
         return to_utc_iso(value)
+
+
+class ChatStreamIn(BaseModel):
+    content: str
+    model: Literal["flash", "pro"] = "flash"
+
+    @field_validator("content")
+    @classmethod
+    def _validate_content(cls, value: str) -> str:
+        text = value.strip()
+        if not text or len(text) > 8000:
+            raise ValueError("消息内容长度需为 1-8000 个字符")
+        return text
