@@ -9,7 +9,7 @@ from app.main import app
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.services.chat_service import prepare_chat, stream_chat_events
-from app.services.llm.base import ChatMessage, LLMError
+from app.services.llm.base import ChatMessage, LLMError, StreamChunk
 
 
 @pytest.fixture(autouse=True)
@@ -166,9 +166,9 @@ def test_history_context_includes_text_and_skips_empty_assistant(client):
     captured = []
 
     class CapturingProvider:
-        def stream_chat(self, *, model_key, messages):
+        def stream_chat(self, *, model_key, messages, thinking=False):
             captured.append((model_key, messages))
-            return iter(["好的"])
+            return iter([StreamChunk("content", "好的")])
 
     app.dependency_overrides[get_llm_provider] = lambda: CapturingProvider()
     events = read_stream(client, cid, headers, {"content": "第二问", "model": "pro"})
@@ -190,7 +190,7 @@ def test_llm_error_emits_error_event_without_assistant(client):
     cid = create_conversation(client, headers)
 
     class FailingProvider:
-        def stream_chat(self, *, model_key, messages):
+        def stream_chat(self, *, model_key, messages, thinking=False):
             raise LLMError("模型服务返回错误（500）")
 
     app.dependency_overrides[get_llm_provider] = lambda: FailingProvider()
@@ -205,8 +205,8 @@ def test_error_after_partial_content_saves_error_status(client):
     cid = create_conversation(client, headers)
 
     class PartialFailProvider:
-        def stream_chat(self, *, model_key, messages):
-            yield "部分"
+        def stream_chat(self, *, model_key, messages, thinking=False):
+            yield StreamChunk("content", "部分")
             raise LLMError("中断")
 
     app.dependency_overrides[get_llm_provider] = lambda: PartialFailProvider()
@@ -224,7 +224,7 @@ def test_empty_completion_emits_error_and_no_assistant(client):
     cid = create_conversation(client, headers)
 
     class EmptyProvider:
-        def stream_chat(self, *, model_key, messages):
+        def stream_chat(self, *, model_key, messages, thinking=False):
             return iter(())
 
     app.dependency_overrides[get_llm_provider] = lambda: EmptyProvider()
@@ -241,9 +241,9 @@ def test_closed_generator_saves_stopped_partial(client):
         prepared = prepare_chat(db, uid, cid, "长回答", "flash")
 
     class EndlessProvider:
-        def stream_chat(self, *, model_key, messages):
+        def stream_chat(self, *, model_key, messages, thinking=False):
             while True:
-                yield "片段"
+                yield StreamChunk("content", "片段")
 
     events = stream_chat_events(prepared, EndlessProvider())
     title_event = next(events)
@@ -256,3 +256,90 @@ def test_closed_generator_saves_stopped_partial(client):
     assert [m.role for m in msgs] == ["user", "assistant"]
     assert msgs[-1].status == "stopped"
     assert msgs[-1].content == "片段"
+
+
+def test_deep_thinking_streams_reasoning_then_content(client):
+    _, headers = register(client)
+    cid = create_conversation(client, headers)
+    events = read_stream(client, cid, headers, {"content": "思考一下", "model": "flash", "thinking": True})
+
+    types = [e["type"] for e in events]
+    assert types[0] == "title"
+    assert types[-1] == "done"
+    assert set(types) == {"title", "reasoning", "content", "done"}
+    last_reasoning = max(i for i, t in enumerate(types) if t == "reasoning")
+    first_content = min(i for i, t in enumerate(types) if t == "content")
+    assert last_reasoning < first_content
+
+    reasoning = "".join(e["text"] for e in events if e["type"] == "reasoning")
+    content = "".join(e["text"] for e in events if e["type"] == "content")
+    assert "正在分析问题" in reasoning
+    assert "deepseek-v4.1-flash" in content
+
+    assistant = messages_of(cid)[-1]
+    assert assistant.role == "assistant"
+    assert assistant.reasoning == reasoning
+    assert assistant.thinking_enabled is True
+    assert assistant.status == "completed"
+    detail = client.get(f"/api/conversations/{cid}", headers=headers).json()
+    assert detail["messages"][-1]["reasoning"] == reasoning
+    assert detail["messages"][-1]["thinking_enabled"] is True
+
+
+def test_thinking_false_has_no_reasoning_events(client):
+    _, headers = register(client)
+    cid = create_conversation(client, headers)
+    events = read_stream(client, cid, headers, {"content": "普通回答", "model": "flash", "thinking": False})
+    assert all(e["type"] != "reasoning" for e in events)
+    assistant = messages_of(cid)[-1]
+    assert assistant.reasoning is None
+    assert assistant.thinking_enabled is False
+
+
+def test_thinking_only_response_is_treated_as_empty_error(client):
+    _, headers = register(client)
+    cid = create_conversation(client, headers)
+
+    class ThinkingOnlyProvider:
+        def stream_chat(self, *, model_key, messages, thinking=False):
+            yield StreamChunk("reasoning", "只有思考")
+
+    app.dependency_overrides[get_llm_provider] = lambda: ThinkingOnlyProvider()
+    events = read_stream(client, cid, headers, {"content": "你好", "model": "flash", "thinking": True})
+    assert {"type": "reasoning", "text": "只有思考"} in events
+    assert events[-1] == {"type": "error", "message": "模型未返回内容，请稍后重试"}
+    assert [m.role for m in messages_of(cid)] == ["user"]
+
+
+def test_reasoning_is_excluded_from_followup_context(client):
+    _, headers = register(client)
+    cid = create_conversation(client, headers)
+    read_stream(client, cid, headers, {"content": "第一问", "model": "flash", "thinking": True})
+
+    captured = []
+
+    class CapturingProvider:
+        def stream_chat(self, *, model_key, messages, thinking=False):
+            captured.append(messages)
+            yield StreamChunk("content", "好的")
+
+    app.dependency_overrides[get_llm_provider] = lambda: CapturingProvider()
+    read_stream(client, cid, headers, {"content": "第二问", "model": "flash", "thinking": False})
+    assert len(captured) == 1
+    messages = captured[0]
+    assert [m.role for m in messages] == ["user", "assistant", "user"]
+    joined = "\n".join(m.content for m in messages)
+    assert "正在分析问题" not in joined
+    assert all(set(vars(m)) == {"role", "content"} for m in messages)
+
+
+def test_thinking_must_be_boolean(client):
+    _, headers = register(client)
+    cid = create_conversation(client, headers)
+    r = client.post(
+        f"/api/conversations/{cid}/messages/stream",
+        headers=headers,
+        json={"content": "你好", "model": "flash", "thinking": "yes"},
+    )
+    assert r.status_code == 422
+    assert messages_of(cid) == []

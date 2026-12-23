@@ -8,6 +8,12 @@ class ChatMessage:
     content: str
 
 
+@dataclass(frozen=True)
+class StreamChunk:
+    kind: Literal["reasoning", "content"]
+    text: str
+
+
 class LLMError(Exception):
     pass
 
@@ -18,4 +24,5 @@ class LLMProvider(Protocol):
         *,
         model_key: Literal["flash", "pro"],
         messages: list[ChatMessage],
-    ) -> Iterator[str]: ...
+        thinking: bool,
+    ) -> Iterator[StreamChunk]: ...

@@ -4,7 +4,7 @@ from typing import Iterator, Literal
 import httpx
 
 from app.core.config import Settings
-from app.services.llm.base import ChatMessage, LLMError
+from app.services.llm.base import ChatMessage, LLMError, StreamChunk
 
 
 class DeepSeekProvider:
@@ -17,22 +17,41 @@ class DeepSeekProvider:
             return self._settings.deepseek_model_pro
         return self._settings.deepseek_model_flash
 
+    def _build_body(
+        self, model_key: Literal["flash", "pro"], messages: list[ChatMessage], thinking: bool
+    ) -> dict:
+        settings = self._settings
+        body: dict = {
+            "model": self._model_id(model_key),
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "stream": True,
+        }
+        if thinking:
+            try:
+                parsed = json.loads(settings.deepseek_thinking_body)
+            except json.JSONDecodeError as exc:
+                raise LLMError("深度思考请求参数配置无效") from exc
+            if not isinstance(parsed, dict):
+                raise LLMError("深度思考请求参数配置无效")
+            body.update(parsed)
+            body["model"] = self._model_id(model_key)
+            body["messages"] = [{"role": m.role, "content": m.content} for m in messages]
+            body["stream"] = True
+        return body
+
     def stream_chat(
         self,
         *,
         model_key: Literal["flash", "pro"],
         messages: list[ChatMessage],
-    ) -> Iterator[str]:
+        thinking: bool,
+    ) -> Iterator[StreamChunk]:
         settings = self._settings
         if not settings.deepseek_api_key:
             raise LLMError("未配置 DeepSeek API Key，请在后端 .env 中配置")
 
+        body = self._build_body(model_key, messages, thinking)
         url = settings.deepseek_base_url.rstrip("/") + "/chat/completions"
-        body = {
-            "model": self._model_id(model_key),
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "stream": True,
-        }
         headers = {
             "Authorization": f"Bearer {settings.deepseek_api_key}",
             "Content-Type": "application/json",
@@ -69,9 +88,12 @@ class DeepSeekProvider:
                     if not choices:
                         continue
                     delta = choices[0].get("delta") or {}
+                    reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                    if isinstance(reasoning, str) and reasoning:
+                        yield StreamChunk("reasoning", reasoning)
                     content = delta.get("content")
                     if isinstance(content, str) and content:
-                        yield content
+                        yield StreamChunk("content", content)
         except httpx.HTTPError as exc:
             raise LLMError("模型服务请求失败，请稍后重试") from exc
         finally:

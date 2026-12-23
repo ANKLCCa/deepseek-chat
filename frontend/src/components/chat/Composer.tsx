@@ -1,4 +1,4 @@
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Lightbulb, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { ModelKey, ModelOption } from "../../types";
@@ -9,7 +9,9 @@ interface ComposerProps {
   disabled?: boolean;
   model: ModelKey;
   models: ModelOption[];
+  thinking: boolean;
   onModelChange: (model: ModelKey) => void;
+  onThinkingChange: (thinking: boolean) => void;
   onSend: (content: string) => void;
   onStop: () => void;
 }
@@ -19,7 +21,9 @@ export default function Composer({
   disabled = false,
   model,
   models,
+  thinking,
   onModelChange,
+  onThinkingChange,
   onSend,
   onStop,
 }: ComposerProps) {
@@ -63,7 +67,23 @@ export default function Composer({
           className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-1 py-1 text-sm leading-relaxed outline-none placeholder:text-gray-400 disabled:opacity-60"
         />
         <div className="mt-2 flex items-center justify-between gap-2">
-          <ModelSelector model={model} models={models} disabled={isStreaming || disabled} onChange={onModelChange} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ModelSelector model={model} models={models} disabled={isStreaming || disabled} onChange={onModelChange} />
+            <button
+              type="button"
+              aria-pressed={thinking}
+              disabled={isStreaming || disabled}
+              onClick={() => onThinkingChange(!thinking)}
+              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                thinking
+                  ? "border-brand/40 bg-[#eef2ff] font-medium text-brand"
+                  : "border-gray-200 bg-white text-gray-600 hover:border-brand/30"
+              }`}
+            >
+              <Lightbulb size={13} aria-hidden="true" />
+              深度思考
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             {isStreaming ? (
               <button
