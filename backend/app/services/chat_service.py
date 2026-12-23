@@ -11,12 +11,14 @@ from app.db.base import utcnow_naive
 from app.db.session import SessionLocal
 from app.models.conversation import Conversation
 from app.models.message import Message
+from app.schemas.chat import SourceItem
 from app.services.conversation_service import (
     DEFAULT_TITLE,
     build_auto_title,
     get_conversation_or_raise,
 )
 from app.services.llm.base import ChatMessage, LLMError, LLMProvider
+from app.services.search.base import SearchProvider
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ class PreparedChat:
     auto_title: str | None
     messages: list[ChatMessage]
     thinking: bool = False
+    web_search: bool = False
 
 
 def sse_event(payload: dict) -> str:
@@ -42,6 +45,7 @@ def prepare_chat(
     content: str,
     model_key: Literal["flash", "pro"],
     thinking: bool = False,
+    web_search: bool = False,
 ) -> PreparedChat:
     settings = get_settings()
     conversation = get_conversation_or_raise(db, user_id, conversation_id)
@@ -91,7 +95,23 @@ def prepare_chat(
         auto_title=auto_title,
         messages=messages,
         thinking=thinking,
+        web_search=web_search,
     )
+
+
+def inject_search_context(messages: list[ChatMessage], items: list[SourceItem]) -> list[ChatMessage]:
+    if not messages or messages[-1].role != "user":
+        return list(messages)
+    if items:
+        lines = [
+            "你已获得以下联网搜索结果。请结合结果回答用户问题，并在使用到某条结果时用 [编号] 标注引用（例如 [1]）。不要编造未出现在结果中的来源。"
+        ]
+        for item in items:
+            lines.append(f"[{item.index}] 标题：{item.title}\nURL：{item.url}\n摘要：{item.snippet}")
+        content = "\n".join(lines)
+    else:
+        content = "未检索到相关网络结果。请根据已有知识回答，并说明未检索到相关来源。"
+    return [*messages[:-1], ChatMessage("system", content), messages[-1]]
 
 
 def _persist_assistant(
@@ -111,7 +131,7 @@ def _persist_assistant(
         sources=sources,
         model_key=prepared.model_key,
         thinking_enabled=prepared.thinking,
-        web_search_enabled=False,
+        web_search_enabled=prepared.web_search,
         status=status,
     )
     db.add(message)
@@ -123,7 +143,12 @@ def _persist_assistant(
     return message.id
 
 
-def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str]:
+def stream_chat_events(
+    prepared: PreparedChat,
+    llm: LLMProvider,
+    search: SearchProvider | None = None,
+) -> Iterator[str]:
+    settings = get_settings()
     db = SessionLocal()
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
@@ -131,10 +156,32 @@ def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str
         if prepared.auto_title:
             yield sse_event({"type": "title", "title": prepared.auto_title})
 
+        messages = prepared.messages
+        sources_payload: list[dict] | None = None
+        if prepared.web_search:
+            search_ok = False
+            results = []
+            if search is not None:
+                try:
+                    results = search.search(prepared.content, settings.search_max_results)
+                    search_ok = True
+                except Exception:
+                    logger.warning("web search failed; continuing without search context", exc_info=True)
+            if search_ok:
+                items = [
+                    SourceItem(index=i + 1, title=result.title, url=result.url, snippet=result.snippet)
+                    for i, result in enumerate(results)
+                ]
+                sources_payload = [item.model_dump() for item in items]
+                yield sse_event({"type": "sources", "items": sources_payload})
+                messages = inject_search_context(prepared.messages, items)
+            else:
+                yield sse_event({"type": "notice", "message": "联网搜索暂不可用，已跳过搜索继续回答"})
+
         try:
             for chunk in llm.stream_chat(
                 model_key=prepared.model_key,
-                messages=prepared.messages,
+                messages=messages,
                 thinking=prepared.thinking,
             ):
                 if chunk.kind == "reasoning":
@@ -150,6 +197,7 @@ def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str
                     prepared,
                     content="".join(content_parts),
                     reasoning="".join(reasoning_parts) or None,
+                    sources=sources_payload,
                     status="stopped",
                 )
             raise
@@ -160,6 +208,7 @@ def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str
                     prepared,
                     content="".join(content_parts),
                     reasoning="".join(reasoning_parts) or None,
+                    sources=sources_payload,
                     status="error",
                 )
             yield sse_event({"type": "error", "message": str(exc) or "模型服务暂时不可用，请稍后重试"})
@@ -172,6 +221,7 @@ def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str
                     prepared,
                     content="".join(content_parts),
                     reasoning="".join(reasoning_parts) or None,
+                    sources=sources_payload,
                     status="error",
                 )
             yield sse_event({"type": "error", "message": "服务暂时不可用，请稍后重试"})
@@ -187,6 +237,7 @@ def stream_chat_events(prepared: PreparedChat, llm: LLMProvider) -> Iterator[str
             prepared,
             content=text,
             reasoning="".join(reasoning_parts) or None,
+            sources=sources_payload,
             status="completed",
         )
         yield sse_event({"type": "done", "message_id": message_id})

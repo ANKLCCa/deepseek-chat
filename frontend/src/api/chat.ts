@@ -6,6 +6,7 @@ export interface ChatRequest {
   content: string;
   model: ModelKey;
   thinking: boolean;
+  web_search: boolean;
 }
 
 export interface ChatStreamHandlers {

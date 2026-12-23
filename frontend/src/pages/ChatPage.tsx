@@ -36,6 +36,7 @@ export default function ChatPage() {
     localStorage.getItem("deepseek_model") === "pro" ? "pro" : "flash",
   );
   const [thinking, setThinking] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -169,9 +170,11 @@ export default function ChatPage() {
             model={model}
             models={models}
             thinking={thinking}
+            webSearch={webSearch}
             onModelChange={handleModelChange}
             onThinkingChange={setThinking}
-            onSend={(text) => void sendMessage(text, { model, thinking })}
+            onWebSearchChange={setWebSearch}
+            onSend={(text) => void sendMessage(text, { model, thinking, webSearch })}
             onStop={stop}
           />
         </div>

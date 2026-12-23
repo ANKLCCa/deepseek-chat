@@ -1,6 +1,6 @@
 import type { ChatStreamEvent } from "../types";
 
-const KNOWN_TYPES = new Set(["title", "reasoning", "content", "done", "error"]);
+const KNOWN_TYPES = new Set(["title", "reasoning", "sources", "notice", "content", "done", "error"]);
 
 export interface SSEParser {
   feed(chunk: Uint8Array): void;
