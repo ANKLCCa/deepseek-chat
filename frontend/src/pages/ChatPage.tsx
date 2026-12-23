@@ -1,8 +1,138 @@
+import { Menu } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { listConversations, deleteConversation, getConversation, renameConversation } from "../api/conversations";
+import { fetchPublicConfig } from "../api/meta";
+import Sidebar from "../components/layout/Sidebar";
+import { useAuth } from "../context/AuthContext";
+import { ApiError } from "../lib/http";
+import type { Conversation, ConversationDetail, PublicConfig } from "../types";
+
 export default function ChatPage() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const { conversationId } = useParams();
+  const activeId = conversationId ? Number(conversationId) : null;
+
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [loadedDetail, setLoadedDetail] = useState<ConversationDetail | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchPublicConfig(), listConversations()])
+      .then(([cfg, convs]) => {
+        if (cancelled) return;
+        setConfig(cfg);
+        setConversations(convs);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setPageError(err instanceof ApiError ? err.message : "加载数据失败，请稍后重试");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeId === null) {
+      setLoadedDetail(null);
+      return;
+    }
+    let cancelled = false;
+    getConversation(activeId)
+      .then((detail) => {
+        if (!cancelled) setLoadedDetail(detail);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadedDetail(null);
+        setPageError(err instanceof ApiError ? err.message : "加载会话失败，请稍后重试");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId]);
+
+  if (!user) return null;
+
+  const activeTitle =
+    (loadedDetail?.id === activeId ? loadedDetail?.title : undefined) ??
+    conversations.find((c) => c.id === activeId)?.title ??
+    "新对话";
+
+  async function handleRename(id: number, title: string) {
+    const updated = await renameConversation(id, title);
+    setConversations((prev) => prev.map((c) => (c.id === id ? updated : c)));
+  }
+
+  async function handleDelete(id: number) {
+    await deleteConversation(id);
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    if (activeId === id) navigate("/chat");
+  }
+
+  function handleNew() {
+    navigate("/chat");
+    setMobileOpen(false);
+  }
+
+  function handleLogout() {
+    logout();
+    navigate("/login", { replace: true });
+  }
+
   return (
-    <main className="flex h-screen flex-col items-center justify-center bg-white">
-      <h1 className="text-2xl font-semibold text-brand">DeepChat</h1>
-      <p className="mt-2 text-sm text-gray-500">正在准备你的 AI 助手…</p>
-    </main>
+    <div className="flex h-screen overflow-hidden bg-white">
+      <Sidebar
+        user={user}
+        conversations={conversations}
+        activeId={activeId}
+        loading={loading}
+        open={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        onNew={handleNew}
+        onRename={handleRename}
+        onDelete={handleDelete}
+        onLogout={handleLogout}
+      />
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-gray-100 px-4">
+          <button
+            type="button"
+            aria-label="打开侧边栏"
+            onClick={() => setMobileOpen(true)}
+            className="rounded-md p-1.5 text-gray-600 hover:bg-gray-100 md:hidden"
+          >
+            <Menu size={20} />
+          </button>
+          <h1 className="truncate text-base font-medium text-gray-900">{activeTitle}</h1>
+        </header>
+
+        {pageError && (
+          <div role="alert" className="mx-4 mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+            {pageError}
+          </div>
+        )}
+
+        <section className="flex flex-1 flex-col items-center justify-center px-4 text-center">
+          <h2 className="text-2xl font-semibold text-gray-900">今天想聊点什么？</h2>
+          <p className="mt-2 text-sm text-gray-500">与 DeepChat 开始一段新的对话。</p>
+          {config && (
+            <p className="mt-3 text-xs text-gray-400">
+              可用模型：{config.models.map((m) => m.name).join(" · ")}
+            </p>
+          )}
+        </section>
+      </main>
+    </div>
   );
 }
