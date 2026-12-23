@@ -2,6 +2,7 @@ import { ArrowUp, Globe, Lightbulb, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { ModelKey, ModelOption } from "../../types";
+import { isImeComposing } from "../../lib/ime";
 import ModelSelector from "./ModelSelector";
 
 interface ComposerProps {
@@ -50,7 +51,7 @@ export default function Composer({
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !isImeComposing(e)) {
       e.preventDefault();
       submit();
     }
@@ -64,6 +65,7 @@ export default function Composer({
           aria-label="消息输入框"
           placeholder="给 DeepChat 发送消息"
           rows={1}
+          maxLength={8000}
           value={value}
           disabled={disabled}
           onChange={(e) => setValue(e.target.value)}

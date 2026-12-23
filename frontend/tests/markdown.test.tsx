@@ -32,6 +32,11 @@ test("代码块高亮、复制按钮与复制反馈", async () => {
   await waitFor(() => expect(button).toHaveTextContent("已复制"));
 });
 
+test("单行无语言标注的围栏代码块仍渲染为代码块", () => {
+  render(<MarkdownRenderer content={"```\nhello\n```"} />);
+  expect(screen.getByRole("button", { name: "复制代码" })).toBeInTheDocument();
+});
+
 test("不渲染原始 HTML", () => {
   const { container } = render(
     <MarkdownRenderer content={'<script>alert(1)</script>\n\n<img src=x onerror="window.__x=1">'} />,

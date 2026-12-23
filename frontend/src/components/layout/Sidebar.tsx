@@ -2,12 +2,14 @@ import { LogOut, MessageSquare, Pencil, Plus, Trash2, User as UserIcon, X } from
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../lib/http";
+import { isImeComposing } from "../../lib/ime";
 import type { Conversation, User } from "../../types";
 
 interface SidebarProps {
   user: User;
   conversations: Conversation[];
   activeId: number | null;
+  busyId?: number | null;
   loading: boolean;
   open: boolean;
   onClose: () => void;
@@ -21,6 +23,7 @@ export default function Sidebar({
   user,
   conversations,
   activeId,
+  busyId = null,
   loading,
   open,
   onClose,
@@ -150,8 +153,10 @@ export default function Sidebar({
                       <button
                         type="button"
                         aria-label="删除会话"
+                        disabled={busyId === conversation.id}
+                        title={busyId === conversation.id ? "生成中，暂不能删除" : "删除会话"}
                         onClick={() => openDelete(conversation)}
-                        className="rounded p-1 text-gray-400 hover:bg-white hover:text-red-600"
+                        className="rounded p-1 text-gray-400 hover:bg-white hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
                       >
                         <Trash2 size={13} />
                       </button>
@@ -196,7 +201,7 @@ export default function Sidebar({
               maxLength={120}
               onChange={(e) => setRenameValue(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void submitRename();
+                if (e.key === "Enter" && !isImeComposing(e)) void submitRename();
               }}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
               autoFocus

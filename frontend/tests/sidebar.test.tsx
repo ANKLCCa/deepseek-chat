@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { expect, test, vi } from "vitest";
@@ -71,6 +71,26 @@ test("删除会话需要确认，取消不调用", async () => {
   await userEventSetup.click(screen.getAllByRole("button", { name: "删除会话" })[0]);
   await userEventSetup.click(screen.getByRole("button", { name: /^删除$/ }));
   await waitFor(() => expect(props.onDelete).toHaveBeenCalledWith(1));
+});
+
+test("重命名输入框在 IME 组合输入时按 Enter 不提交", async () => {
+  const userEventSetup = userEvent.setup();
+  const props = renderSidebar();
+  await userEventSetup.click(screen.getAllByRole("button", { name: "重命名会话" })[0]);
+  const input = screen.getByLabelText("会话标题");
+  await userEventSetup.clear(input);
+  await userEventSetup.type(input, "abc");
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  expect(props.onRename).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+test("生成中的会话禁用删除按钮", () => {
+  renderSidebar({ busyId: 1 });
+  const deleteButtons = screen.getAllByRole("button", { name: "删除会话" });
+  expect(deleteButtons[0]).toBeDisabled();
+  expect(deleteButtons[1]).toBeEnabled();
 });
 
 test("底部显示用户名并支持退出登录", async () => {

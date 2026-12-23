@@ -91,6 +91,32 @@ test("两次密码不一致不调用接口", async () => {
   expect(mockedAuth.register).not.toHaveBeenCalled();
 });
 
+test("注册页客户端校验用户名格式与密码长度", async () => {
+  const user = userEvent.setup();
+  renderPage("/register", "/register", <RegisterPage />);
+
+  await user.type(screen.getByLabelText("用户名"), "ab");
+  await user.type(screen.getByLabelText("密码", { exact: true }), "secret123");
+  await user.type(screen.getByLabelText("确认密码"), "secret123");
+  await user.click(screen.getByRole("button", { name: "注册" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("用户名需为 3-24 位中文、字母、数字或下划线");
+  expect(mockedAuth.register).not.toHaveBeenCalled();
+
+  const username = screen.getByLabelText("用户名");
+  await user.clear(username);
+  await user.type(username, "alice");
+  const password = screen.getByLabelText("密码", { exact: true });
+  const confirm = screen.getByLabelText("确认密码");
+  const longPassword = "a".repeat(73);
+  await user.clear(password);
+  await user.type(password, longPassword);
+  await user.clear(confirm);
+  await user.type(confirm, longPassword);
+  await user.click(screen.getByRole("button", { name: "注册" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("密码长度需为 6-72 个字符");
+  expect(mockedAuth.register).not.toHaveBeenCalled();
+});
+
 test("提交中按钮禁用", async () => {
   mockedAuth.login.mockReturnValue(new Promise(() => {}));
   const user = userEvent.setup();

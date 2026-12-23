@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, StrictBool, field_serializer, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_serializer, field_validator
 
 from app.schemas.common import ORMModel, to_utc_iso
 
@@ -35,6 +35,7 @@ class ChatStreamIn(BaseModel):
     model: Literal["flash", "pro"] = "flash"
     thinking: StrictBool = False
     web_search: StrictBool = False
+    stream_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("content")
     @classmethod
@@ -43,3 +44,7 @@ class ChatStreamIn(BaseModel):
         if not text or len(text) > 8000:
             raise ValueError("消息内容长度需为 1-8000 个字符")
         return text
+
+
+class ChatCancelIn(BaseModel):
+    stream_id: str | None = Field(default=None, max_length=64)

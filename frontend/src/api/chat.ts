@@ -7,6 +7,7 @@ export interface ChatRequest {
   model: ModelKey;
   thinking: boolean;
   web_search: boolean;
+  stream_id?: string;
 }
 
 export interface ChatStreamHandlers {
@@ -14,9 +15,13 @@ export interface ChatStreamHandlers {
   signal?: AbortSignal;
 }
 
-export function cancelStream(conversationId: number): Promise<{ cancelled: boolean }> {
+export function cancelStream(
+  conversationId: number,
+  streamId?: string | null,
+): Promise<{ cancelled: boolean }> {
   return request<{ cancelled: boolean }>(`/conversations/${conversationId}/messages/cancel`, {
     method: "POST",
+    body: JSON.stringify({ stream_id: streamId ?? null }),
   });
 }
 

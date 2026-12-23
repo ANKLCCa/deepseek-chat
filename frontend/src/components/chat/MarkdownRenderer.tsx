@@ -7,8 +7,9 @@ const components: Components = {
   pre: ({ children }) => <>{children}</>,
   code: ({ className, children }) => {
     const match = /language-([\w-]+)/.exec(className ?? "");
-    const text = String(children).replace(/\n$/, "");
-    if (match || text.includes("\n")) {
+    const raw = String(children);
+    const text = raw.replace(/\n$/, "");
+    if (match || raw.includes("\n")) {
       return <CodeBlock language={(match?.[1] ?? "").toLowerCase()} code={text} />;
     }
     return (

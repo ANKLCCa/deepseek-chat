@@ -25,8 +25,16 @@ export default function RegisterPage() {
       setError("请输入用户名和密码");
       return;
     }
+    if (!/^[\w\u4e00-\u9fff]{3,24}$/.test(name)) {
+      setError("用户名需为 3-24 位中文、字母、数字或下划线");
+      return;
+    }
     if (password.length < 6) {
       setError("密码至少需要 6 个字符");
+      return;
+    }
+    if (password.length > 72) {
+      setError("密码长度需为 6-72 个字符");
       return;
     }
     if (password !== confirmPassword) {
@@ -61,6 +69,7 @@ export default function RegisterPage() {
               id="username"
               type="text"
               autoComplete="username"
+              maxLength={24}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"

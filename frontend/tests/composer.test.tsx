@@ -52,6 +52,14 @@ test("IME composing 时 Enter 不发送", () => {
   expect(props.onSend).not.toHaveBeenCalled();
 });
 
+test("keyCode 229 的 IME Enter 也不发送", () => {
+  const props = renderComposer();
+  const input = screen.getByLabelText("消息输入框");
+  fireEvent.change(input, { target: { value: "ni" } });
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
 test("空白内容不发送", async () => {
   const props = renderComposer();
   await userEvent.setup().type(screen.getByLabelText("消息输入框"), "   {Enter}");
