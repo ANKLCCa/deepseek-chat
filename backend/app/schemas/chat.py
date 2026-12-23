@@ -34,6 +34,7 @@ class ChatStreamIn(BaseModel):
     content: str
     model: Literal["flash", "pro"] = "flash"
     thinking: StrictBool = False
+    web_search: StrictBool = False
 
     @field_validator("content")
     @classmethod

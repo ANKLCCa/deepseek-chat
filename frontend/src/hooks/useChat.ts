@@ -16,6 +16,7 @@ interface UseChatOptions {
 export interface SendOptions {
   model: ModelKey;
   thinking: boolean;
+  webSearch: boolean;
 }
 
 export interface UseChatResult {
@@ -156,7 +157,7 @@ export function useChat({
         sources: null,
         model_key: options.model,
         thinking_enabled: options.thinking,
-        web_search_enabled: false,
+        web_search_enabled: options.webSearch,
         status: "completed",
         created_at: createdAt,
         pending: true,
@@ -172,13 +173,21 @@ export function useChat({
       try {
         await streamChat(
           targetId,
-          { content, model: options.model, thinking: options.thinking },
+          { content, model: options.model, thinking: options.thinking, web_search: options.webSearch },
           {
             signal: controller.signal,
             onEvent: (event) => {
               if (streamingConversationIdRef.current !== targetId) return;
               if (event.type === "title") {
                 onTitleUpdated(targetId, event.title);
+              } else if (event.type === "sources") {
+                setMessages((prev) =>
+                  updateLastAssistant(prev, (message) => ({ ...message, sources: event.items })),
+                );
+              } else if (event.type === "notice") {
+                setMessages((prev) =>
+                  updateLastAssistant(prev, (message) => ({ ...message, notice: event.message })),
+                );
               } else if (event.type === "reasoning") {
                 setMessages((prev) =>
                   updateLastAssistant(prev, (message) => ({

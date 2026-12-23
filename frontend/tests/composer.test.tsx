@@ -16,8 +16,10 @@ function renderComposer(overrides: Partial<ComponentProps<typeof Composer>> = {}
     model: "flash" as ModelKey,
     models,
     thinking: false,
+    webSearch: false,
     onModelChange: vi.fn(),
     onThinkingChange: vi.fn(),
+    onWebSearchChange: vi.fn(),
     onSend: vi.fn(),
     onStop: vi.fn(),
     ...overrides,
@@ -63,6 +65,7 @@ test("生成中显示停止按钮且禁用模型选择", async () => {
   expect(stop).toBeEnabled();
   expect(screen.getByLabelText("选择模型")).toBeDisabled();
   expect(screen.getByRole("button", { name: "深度思考" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "联网搜索" })).toBeDisabled();
   await userEvent.setup().click(stop);
   expect(props.onStop).toHaveBeenCalledTimes(1);
 });
@@ -78,6 +81,20 @@ test("深度思考开关触发回调并反映按下状态", async () => {
 test("thinking 为 true 时深度思考按钮处于按下状态", () => {
   renderComposer({ thinking: true });
   const toggle = screen.getByRole("button", { name: "深度思考" });
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+});
+
+test("联网搜索开关触发回调并反映按下状态", async () => {
+  const props = renderComposer();
+  const toggle = screen.getByRole("button", { name: "联网搜索" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await userEvent.setup().click(toggle);
+  expect(props.onWebSearchChange).toHaveBeenCalledWith(true);
+});
+
+test("webSearch 为 true 时联网搜索按钮处于按下状态", () => {
+  renderComposer({ webSearch: true });
+  const toggle = screen.getByRole("button", { name: "联网搜索" });
   expect(toggle).toHaveAttribute("aria-pressed", "true");
 });
 

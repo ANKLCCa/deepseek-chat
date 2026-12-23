@@ -12,6 +12,9 @@ from app.models.user import User
 from app.services.llm.base import LLMProvider
 from app.services.llm.deepseek import DeepSeekProvider
 from app.services.llm.mock import MockLLMProvider
+from app.services.search.base import SearchProvider
+from app.services.search.mock import MockSearchProvider
+from app.services.search.tavily import TavilySearchProvider
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -51,3 +54,11 @@ def get_llm_provider() -> LLMProvider:
     if settings.llm_provider == "mock":
         return MockLLMProvider(settings)
     return DeepSeekProvider(settings)
+
+
+@lru_cache
+def get_search_provider() -> SearchProvider:
+    settings = get_settings()
+    if settings.search_provider == "mock":
+        return MockSearchProvider(settings)
+    return TavilySearchProvider(settings)

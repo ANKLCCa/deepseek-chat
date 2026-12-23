@@ -1,6 +1,7 @@
 import { formatTime } from "../../lib/format";
 import type { ChatMessageView } from "../../types";
 import MarkdownRenderer from "./MarkdownRenderer";
+import SourceList from "./SourceList";
 import ThinkingPanel from "./ThinkingPanel";
 
 interface MessageItemProps {
@@ -35,6 +36,15 @@ export default function MessageItem({ message, modelName }: MessageItemProps) {
           />
         )}
         {message.content && <MarkdownRenderer content={message.content} />}
+        <SourceList sources={message.sources ?? []} />
+        {message.notice && (
+          <div
+            role="status"
+            className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"
+          >
+            {message.notice}
+          </div>
+        )}
         {message.pending && !message.content && !message.error && (
           <p className="text-sm text-gray-400">正在生成回答…</p>
         )}

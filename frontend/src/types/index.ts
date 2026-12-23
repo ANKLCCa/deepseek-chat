@@ -58,11 +58,14 @@ export interface ConversationDetail extends Conversation {
 export interface ChatMessageView extends Message {
   pending?: boolean;
   error?: string;
+  notice?: string;
 }
 
 export type ChatStreamEvent =
   | { type: "title"; title: string }
   | { type: "reasoning"; text: string }
+  | { type: "sources"; items: SourceItem[] }
+  | { type: "notice"; message: string }
   | { type: "content"; text: string }
   | { type: "done"; message_id: number }
   | { type: "error"; message: string };

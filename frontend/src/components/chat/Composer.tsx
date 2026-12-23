@@ -1,4 +1,4 @@
-import { ArrowUp, Lightbulb, Square } from "lucide-react";
+import { ArrowUp, Globe, Lightbulb, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { ModelKey, ModelOption } from "../../types";
@@ -10,8 +10,10 @@ interface ComposerProps {
   model: ModelKey;
   models: ModelOption[];
   thinking: boolean;
+  webSearch: boolean;
   onModelChange: (model: ModelKey) => void;
   onThinkingChange: (thinking: boolean) => void;
+  onWebSearchChange: (webSearch: boolean) => void;
   onSend: (content: string) => void;
   onStop: () => void;
 }
@@ -22,8 +24,10 @@ export default function Composer({
   model,
   models,
   thinking,
+  webSearch,
   onModelChange,
   onThinkingChange,
+  onWebSearchChange,
   onSend,
   onStop,
 }: ComposerProps) {
@@ -82,6 +86,20 @@ export default function Composer({
             >
               <Lightbulb size={13} aria-hidden="true" />
               深度思考
+            </button>
+            <button
+              type="button"
+              aria-pressed={webSearch}
+              disabled={isStreaming || disabled}
+              onClick={() => onWebSearchChange(!webSearch)}
+              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                webSearch
+                  ? "border-brand/40 bg-[#eef2ff] font-medium text-brand"
+                  : "border-gray-200 bg-white text-gray-600 hover:border-brand/30"
+              }`}
+            >
+              <Globe size={13} aria-hidden="true" />
+              联网搜索
             </button>
           </div>
           <div className="flex items-center gap-2">
