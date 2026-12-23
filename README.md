@@ -1,5 +1,7 @@
 # DeepChat — DeepSeek 风格 AI 聊天工具
 
+[![CI](https://github.com/ANKLCCa/deepseek-chat/actions/workflows/ci.yml/badge.svg)](https://github.com/ANKLCCa/deepseek-chat/actions/workflows/ci.yml)
+
 DeepChat 是一个前后端分离的全栈 AI 聊天应用：支持注册登录、会话管理、SSE 流式 Markdown 输出、深度思考、Tavily 联网搜索与引用来源，以及 `deepseek-flash` / `deepseek-v4-pro` 双模型切换。
 
 - 规划设计文档：[`docs/design.md`](docs/design.md)
