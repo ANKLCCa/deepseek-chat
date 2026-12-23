@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { streamChat } from "../api/chat";
+import { cancelStream, streamChat } from "../api/chat";
 import { getConversation } from "../api/conversations";
 import { ApiError } from "../lib/http";
 import type { ChatMessageView, Conversation, ModelKey } from "../types";
@@ -74,12 +74,27 @@ export function useChat({
   const streamingConversationIdRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const cancelActiveStream = useCallback(() => {
+    const activeId = streamingConversationIdRef.current;
+    const controller = abortRef.current;
+    if (!controller) return;
+    if (activeId === null) {
+      controller.abort();
+      return;
+    }
+    void cancelStream(activeId)
+      .catch(() => {})
+      .finally(() => controller.abort());
+  }, []);
+
   useEffect(() => {
     if (conversationId !== null && streamingConversationIdRef.current === conversationId) {
       return;
     }
-    abortRef.current?.abort();
-    abortRef.current = null;
+    if (abortRef.current) {
+      cancelActiveStream();
+      abortRef.current = null;
+    }
     streamingConversationIdRef.current = null;
     setIsStreaming(false);
     setChatError(null);
@@ -107,12 +122,22 @@ export function useChat({
     return () => {
       cancelled = true;
     };
-  }, [conversationId]);
+  }, [conversationId, cancelActiveStream]);
 
   useEffect(() => {
     return () => {
+      const activeId = streamingConversationIdRef.current;
+      const controller = abortRef.current;
       streamingConversationIdRef.current = null;
-      abortRef.current?.abort();
+      abortRef.current = null;
+      if (!controller) return;
+      if (activeId !== null) {
+        void cancelStream(activeId)
+          .catch(() => {})
+          .finally(() => controller.abort());
+      } else {
+        controller.abort();
+      }
     };
   }, []);
 
@@ -169,6 +194,7 @@ export function useChat({
       abortRef.current = controller;
       let sawDone = false;
       let sawError = false;
+      let sawStopped = false;
 
       try {
         await streamChat(
@@ -212,6 +238,28 @@ export function useChat({
                     status: "completed",
                   })),
                 );
+              } else if (event.type === "stopped") {
+                sawStopped = true;
+                setMessages((prev) => {
+                  let index = -1;
+                  for (let i = prev.length - 1; i >= 0; i--) {
+                    if (prev[i].role === "assistant") {
+                      index = i;
+                      break;
+                    }
+                  }
+                  if (index === -1) return prev;
+                  const last = prev[index];
+                  if (!last.content) return prev.filter((_, i) => i !== index);
+                  const next = prev.slice();
+                  next[index] = {
+                    ...last,
+                    id: event.message_id ?? last.id,
+                    pending: false,
+                    status: "stopped",
+                  };
+                  return next;
+                });
               } else if (event.type === "error") {
                 sawError = true;
                 setMessages((prev) =>
@@ -260,7 +308,7 @@ export function useChat({
       }
 
       if (streamingConversationIdRef.current !== targetId) return;
-      if (!sawDone && !sawError) {
+      if (!sawDone && !sawError && !sawStopped) {
         setMessages((prev) =>
           updateLastAssistant(prev, (message) => ({
             ...message,
@@ -284,10 +332,7 @@ export function useChat({
     ],
   );
 
-  const stop = useCallback(() => {
-    abortRef.current?.abort();
-  }, []);
-
+  const stop = cancelActiveStream;
   const clearError = useCallback(() => setChatError(null), []);
 
   return { messages, isStreaming, loadingHistory, chatError, sendMessage, stop, clearError };

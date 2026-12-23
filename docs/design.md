@@ -313,6 +313,7 @@ SEARCH_MAX_RESULTS=5
 | PATCH | `/api/conversations/{id}` | 请求 `{title}`，去掉首尾空白后 1–100 字符；返回更新后的会话 |
 | DELETE | `/api/conversations/{id}` | 删除会话及消息，返回 204；非本人或不存在返回 404 |
 | POST | `/api/conversations/{id}/messages/stream` | 发送消息并返回 `text/event-stream` |
+| POST | `/api/conversations/{id}/messages/cancel` | 请求停止当前生成流；等待后端保存已生成部分后返回 `{cancelled: bool}` |
 
 **发送消息请求体**
 
@@ -357,6 +358,7 @@ data: {"type":"content","text":"..."}
 | `reasoning` | `{text}` | 深度思考增量文本 |
 | `content` | `{text}` | 正式回答增量文本（Markdown 原文） |
 | `done` | `{message_id}` | 助手消息已落库，流正常结束 |
+| `stopped` | `{message_id}` | 用户主动停止；已生成部分保存为 `stopped` 后发出；正文为空时 `message_id` 为 `null` 且不保存助手消息 |
 | `error` | `{message}` | 致命错误，前端展示中文错误信息；流结束 |
 
 **处理顺序**
@@ -369,7 +371,7 @@ data: {"type":"content","text":"..."}
    - 失败（无 Key、网络错误、非 2xx、响应格式错误）：发出 `notice`，不中断回答，继续不带搜索上下文调用模型。
 5. 调用 LLM 提供方流式生成：`reasoning` 块立即转发为 `reasoning` 事件，`content` 块立即转发为 `content` 事件；模型未返回正文前出错则发 `error`，不保存助手消息。
 6. 流正常结束：保存助手消息（`status=completed`、模型、开关状态、`reasoning`、`sources`），更新会话 `updated_at`，发 `done`。
-7. 客户端中断（生成器被关闭）：把已收到的部分内容保存为助手消息，`status=stopped`（若思考与正文都为空则不保存）；不发送 `done`。
+7. 主动停止：前端“停止”按钮先调用 `POST /api/conversations/{id}/messages/cancel`，后端通过按会话登记的取消令牌通知生成器；生成器把已收到的部分内容保存为助手消息 `status=stopped`（若正文为空则不保存），发出 `stopped` 事件后结束，取消接口等待保存完成后返回；前端随后中止 fetch（若中途断开，生成器仍有 `GeneratorExit` 兜底）。
 8. 上游中途错误：若已有部分内容，保存为 `status=error` 后再发 `error`；否则只发 `error`。无论成功、中断还是出错，都要关闭上游 HTTP 流和数据库会话。
 9. 空 `content` 的助手消息不保存；前端收到 `error` 后在当前临时消息位展示错误，刷新后仅保留已落库内容。
 
@@ -463,8 +465,8 @@ URL：...
 
 - 登录后左侧固定 260px 侧边栏（小屏 `<768px` 折叠为抽屉，通过顶部按钮打开）：品牌区、`新建对话` 按钮、会话列表（当前项高亮、悬浮显示重命名/删除按钮）、底部当前用户名与退出按钮。
 - 右侧聊天区：顶部移动端菜单按钮 + 当前会话标题；中间消息列表；底部输入区。
-- 空状态：居中显示欢迎语“今天想聊点什么？”和简短说明；输入框位于下方居中。
-- 新对话提交：先 `POST /api/conversations` 创建会话，再 `navigate('/chat/{id}', {replace:true})`，然后发起流式请求；若创建失败展示错误，不进入流。
+- 空状态：居中显示欢迎语“今天想聊点什么？”和简短说明；输入框位于下方居中。进入 `/chat` 时先显示“正在新建对话…”，草稿会话创建并加载完成后再显示空状态与输入区。
+- 新建对话：进入 `/chat` 或点击“新建对话”时，前端立即 `POST /api/conversations` 创建“新对话”草稿会话并 `navigate('/chat/{id}', {replace:true})`；用户发送首条消息时 URL 不再变化，避免路由切换重挂载页面而中断流。若当前已经是空白的“新对话”，再次点击“新建对话”复用当前会话。已有会话发送消息时同样不改变 URL。
 - 消息展示：
   - 用户消息靠右，浅蓝气泡；助手消息通栏左对齐，无重边框。
   - 助手消息顶部显示**思考面板**（有 reasoning 时）：流式期间自动展开并显示“深度思考中…”，完成后标题变为“已深度思考”，可折叠/展开；保存后的历史消息默认折叠。
@@ -473,7 +475,7 @@ URL：...
   - 助手消息底部灰色小字显示模型显示名与时间；停止生成的部分显示“已停止生成”。
   - 助手错误：若已有部分内容，保留内容并在下方显示红色错误提示；若尚无内容，在助手位置显示错误卡片。
 - 输入区（Composer）：
-  - 自适应高度 textarea（最多约 200px）；`Enter` 发送、`Shift+Enter` 换行；发送中按钮变为“停止”（方形图标），点击 `AbortController.abort()`，保留已生成的部分内容并标记为已停止。
+  - 自适应高度 textarea（最多约 200px）；`Enter` 发送、`Shift+Enter` 换行；发送中按钮变为“停止”（方形图标），点击后先调用取消接口等待后端保存已生成部分，再 `AbortController.abort()` 并标记为已停止。
   - 底部工具行：模型下拉（显示 `deepseek-v4.1-flash`、`deepseek-v-Pro`，选择持久化到 `localStorage["deepseek_model"]`，默认 `flash`）；“深度思考”开关；“联网搜索”开关（含地球图标）。生成中禁用模型切换和两个开关，但允许停止、切换其他会话或新建对话（切换前先中止当前流）。
   - 空输入或纯空白不可发送。
 - 自动滚动：流式输出时若用户停留在底部附近则自动跟随；用户主动向上滚动后停止强制滚动。

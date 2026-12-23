@@ -68,4 +68,5 @@ export type ChatStreamEvent =
   | { type: "notice"; message: string }
   | { type: "content"; text: string }
   | { type: "done"; message_id: number }
+  | { type: "stopped"; message_id: number | null }
   | { type: "error"; message: string };

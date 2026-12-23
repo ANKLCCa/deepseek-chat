@@ -1,4 +1,4 @@
-import { API_BASE, ApiError, getToken, parseErrorResponse } from "../lib/http";
+import { API_BASE, ApiError, getToken, parseErrorResponse, request } from "../lib/http";
 import { createSSEParser } from "../lib/sse";
 import type { ChatStreamEvent, ModelKey } from "../types";
 
@@ -12,6 +12,12 @@ export interface ChatRequest {
 export interface ChatStreamHandlers {
   onEvent: (event: ChatStreamEvent) => void;
   signal?: AbortSignal;
+}
+
+export function cancelStream(conversationId: number): Promise<{ cancelled: boolean }> {
+  return request<{ cancelled: boolean }>(`/conversations/${conversationId}/messages/cancel`, {
+    method: "POST",
+  });
 }
 
 export async function streamChat(

@@ -19,6 +19,7 @@ from app.services.conversation_service import (
 )
 from app.services.llm.base import ChatMessage, LLMError, LLMProvider
 from app.services.search.base import SearchProvider
+from app.services.stream_cancel import CancelToken, release_cancel_token
 
 logger = logging.getLogger(__name__)
 
@@ -147,14 +148,22 @@ def stream_chat_events(
     prepared: PreparedChat,
     llm: LLMProvider,
     search: SearchProvider | None = None,
+    cancel_token: CancelToken | None = None,
 ) -> Iterator[str]:
     settings = get_settings()
     db = SessionLocal()
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
+
+    def is_cancelled() -> bool:
+        return cancel_token is not None and cancel_token.event.is_set()
+
     try:
         if prepared.auto_title:
             yield sse_event({"type": "title", "title": prepared.auto_title})
+
+        if is_cancelled():
+            return
 
         messages = prepared.messages
         sources_payload: list[dict] | None = None
@@ -167,6 +176,8 @@ def stream_chat_events(
                     search_ok = True
                 except Exception:
                     logger.warning("web search failed; continuing without search context", exc_info=True)
+            if is_cancelled():
+                return
             if search_ok:
                 items = [
                     SourceItem(index=i + 1, title=result.title, url=result.url, snippet=result.snippet)
@@ -178,18 +189,41 @@ def stream_chat_events(
             else:
                 yield sse_event({"type": "notice", "message": "联网搜索暂不可用，已跳过搜索继续回答"})
 
+        if is_cancelled():
+            return
+
         try:
+            cancelled = False
             for chunk in llm.stream_chat(
                 model_key=prepared.model_key,
                 messages=messages,
                 thinking=prepared.thinking,
             ):
+                if is_cancelled():
+                    cancelled = True
+                    break
                 if chunk.kind == "reasoning":
                     reasoning_parts.append(chunk.text)
                     yield sse_event({"type": "reasoning", "text": chunk.text})
                 else:
                     content_parts.append(chunk.text)
                     yield sse_event({"type": "content", "text": chunk.text})
+                if is_cancelled():
+                    cancelled = True
+                    break
+            if cancelled:
+                message_id = None
+                if content_parts:
+                    message_id = _persist_assistant(
+                        db,
+                        prepared,
+                        content="".join(content_parts),
+                        reasoning="".join(reasoning_parts) or None,
+                        sources=sources_payload,
+                        status="stopped",
+                    )
+                yield sse_event({"type": "stopped", "message_id": message_id})
+                return
         except GeneratorExit:
             if content_parts:
                 _persist_assistant(
@@ -243,3 +277,5 @@ def stream_chat_events(
         yield sse_event({"type": "done", "message_id": message_id})
     finally:
         db.close()
+        if cancel_token is not None:
+            release_cancel_token(prepared.conversation_id, cancel_token)

@@ -40,7 +40,7 @@ export default function MessageList({ messages, isStreaming, loading, models }: 
         {messages.map((message, index) => {
           const modelName =
             models.find((item) => item.key === message.model_key)?.name ?? message.model_key ?? "";
-          return <MessageItem key={`${message.id}-${index}`} message={message} modelName={modelName} />;
+          return <MessageItem key={index} message={message} modelName={modelName} />;
         })}
       </div>
     </div>
