@@ -67,7 +67,7 @@ def test_stream_returns_title_content_done_and_persists(client):
     content_events = [e for e in events if e["type"] == "content"]
     assert len(content_events) > 1
     text = "".join(e["text"] for e in content_events)
-    assert "deepseek-v4.1-flash" in text
+    assert "deepseek-flash" in text
     assert "```python" in text
     assert "| 功能 | 状态 |" in text
 
@@ -95,7 +95,7 @@ def test_model_pro_is_used_when_selected(client):
     cid = create_conversation(client, headers)
     events = read_stream(client, cid, headers, {"content": "测试模型", "model": "pro"})
     text = "".join(e["text"] for e in events if e["type"] == "content")
-    assert "deepseek-v-Pro" in text
+    assert "deepseek-v4-pro" in text
     assert messages_of(cid)[-1].model_key == "pro"
 
 
@@ -179,7 +179,7 @@ def test_history_context_includes_text_and_skips_empty_assistant(client):
     assert messages[-1] == ChatMessage("user", "第二问")
     assert [m.role for m in messages] == ["user", "assistant", "user"]
     assert messages[0].content == "第一问"
-    assert "deepseek-v4.1-flash" in messages[1].content
+    assert "deepseek-flash" in messages[1].content
     assert all(m.content.strip() for m in messages)
     assert all("只有思考" not in m.content for m in messages)
     assert uid
@@ -274,7 +274,7 @@ def test_deep_thinking_streams_reasoning_then_content(client):
     reasoning = "".join(e["text"] for e in events if e["type"] == "reasoning")
     content = "".join(e["text"] for e in events if e["type"] == "content")
     assert "正在分析问题" in reasoning
-    assert "deepseek-v4.1-flash" in content
+    assert "deepseek-flash" in content
 
     assistant = messages_of(cid)[-1]
     assert assistant.role == "assistant"

@@ -1,6 +1,6 @@
 # DeepChat — DeepSeek 风格 AI 聊天工具
 
-DeepChat 是一个前后端分离的全栈 AI 聊天应用：支持注册登录、会话管理、SSE 流式 Markdown 输出、深度思考、Tavily 联网搜索与引用来源，以及 `deepseek-v4.1-flash` / `deepseek-v-Pro` 双模型切换。
+DeepChat 是一个前后端分离的全栈 AI 聊天应用：支持注册登录、会话管理、SSE 流式 Markdown 输出、深度思考、Tavily 联网搜索与引用来源，以及 `deepseek-flash` / `deepseek-v4-pro` 双模型切换。
 
 - 规划设计文档：[`docs/design.md`](docs/design.md)
 - 实现计划文档：[`docs/plan.md`](docs/plan.md)
@@ -10,7 +10,7 @@ DeepChat 是一个前后端分离的全栈 AI 聊天应用：支持注册登录�
 - 用户名 + 密码注册、登录、退出；Argon2 密码哈希 + JWT 鉴权；数据按用户隔离
 - 会话：新建、侧边栏列表、首条消息自动标题、重命名、删除、历史消息持久化与恢复
 - 对话：`POST + SSE` 流式输出，Markdown 实时渲染、GFM 表格/列表、代码高亮与复制
-- 模型切换：`deepseek-v4.1-flash`、`deepseek-v-Pro`（真实模型 ID 在 `.env` 配置）
+- 模型切换：`deepseek-flash`、`deepseek-v4-pro`（真实模型 ID 在 `.env` 配置）
 - 深度思考：独立开关，思考过程流式展示在可折叠面板中
 - 联网搜索：Tavily 前置检索，结果注入上下文并展示参考来源；搜索失败自动降级并提示
 - 可配置的提供方适配层：无真实 Key 时可用 Mock 模式完成全部功能演示与测试
@@ -126,8 +126,8 @@ SEARCH_PROVIDER=mock
 LLM_PROVIDER=deepseek
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_API_KEY=你的DeepSeekKey
-DEEPSEEK_MODEL_FLASH=deepseek-v4.1-flash
-DEEPSEEK_MODEL_PRO=deepseek-v-Pro
+DEEPSEEK_MODEL_FLASH=deepseek-flash
+DEEPSEEK_MODEL_PRO=deepseek-v4-pro
 DEEPSEEK_THINKING_BODY={"thinking":{"type":"enabled"}}
 
 SEARCH_PROVIDER=tavily
@@ -136,9 +136,9 @@ TAVILY_API_KEY=你的TavilyKey
 SEARCH_MAX_RESULTS=5
 ```
 
-> 注意：`deepseek-v4.1-flash`、`deepseek-v-Pro` 与深度思考请求体尚未与真实服务联调，请按实际接口文档调整模型 ID 与 `DEEPSEEK_THINKING_BODY`；代码无需修改。
+> 当前 DeepSeek 官方接口 `/models` 返回的模型 ID 为 `deepseek-flash` 与 `deepseek-v4-pro`（早期名称 `deepseek-v4.1-flash` / `deepseek-v-Pro` 会被接口以 400 拒绝）。深度思考请求体 `{"thinking":{"type":"enabled"}}` 已通过真实接口验证。
 >
-> 目前自动化测试与浏览器 E2E 均使用 Mock 提供方。真实 DeepSeek / Tavily 接口需填入有效 Key 后做冒烟验证。
+> 自动化测试与浏览器 E2E 使用 Mock 提供方；DeepSeek 真实接口已做流式冒烟验证。Tavily 尚未用真实 Key 联调，填入后如字段有差异只需调整适配层/配置。
 
 ### 3. 启动前端
 
@@ -197,8 +197,8 @@ npx playwright test
 | `JWT_SECRET` | 开发占位值 | JWT 签名密钥，生产必须替换 |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` | 登录有效期（7 天） |
 | `LLM_PROVIDER` | `deepseek` | `deepseek` 或 `mock` |
-| `DEEPSEEK_MODEL_FLASH` | `deepseek-v4.1-flash` | Flash 模型真实 ID |
-| `DEEPSEEK_MODEL_PRO` | `deepseek-v-Pro` | Pro 模型真实 ID |
+| `DEEPSEEK_MODEL_FLASH` | `deepseek-flash` | Flash 模型真实 ID |
+| `DEEPSEEK_MODEL_PRO` | `deepseek-v4-pro` | Pro 模型真实 ID |
 | `DEEPSEEK_THINKING_BODY` | `{"thinking":{"type":"enabled"}}` | 深度思考开启时合并进请求体的 JSON |
 | `CHAT_CONTEXT_MESSAGES` | `20` | 每次请求带入的最近历史消息条数 |
 | `MOCK_STREAM_DELAY_MS` | `0` | Mock 流式输出每块延迟（毫秒），演示可设为 15–40 |
@@ -242,7 +242,7 @@ main（只读，仅有一条空初始提交）
 
 ## 已知限制
 
-- 真实 DeepSeek / Tavily 接口未在无 Key 环境联调，需填入 Key 后验证；模型名与思考参数以 `.env` 配置为准。
+- DeepSeek 真实接口已用实际 Key 验证模型列表、流式输出与思考参数；Tavily 真实搜索尚未联调，需填入 Tavily Key 后验证。
 - 仅浅色主题；不支持会话搜索、置顶、导出、消息编辑/重新生成。
 - 不支持第三方登录、找回密码、文件/图片上传。
 - JWT 存于 `localStorage`，未实现登录限流与刷新令牌，属于本地演示级安全设计，不适合直接公网生产部署。

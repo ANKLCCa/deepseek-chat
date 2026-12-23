@@ -22,7 +22,7 @@
 1. **账号体系**：用户名 + 密码注册、登录、JWT 鉴权、退出登录。
 2. **会话管理**：新建会话、侧边栏列表、首条消息自动生成标题、重命名、删除、历史消息持久化与恢复。
 3. **流式对话**：基于 SSE 的流式回复，前端边接收边渲染 Markdown（标题、列表、表格、引用、行内代码、代码块高亮与复制）。
-4. **模型切换**：在 `deepseek-v4.1-flash` 与 `deepseek-v-Pro` 之间切换；每个请求携带所选模型，回答保存所用模型。
+4. **模型切换**：在 `deepseek-flash` 与 `deepseek-v4-pro` 之间切换；每个请求携带所选模型，回答保存所用模型。
 5. **深度思考**：独立开关。开启后模型思考内容通过单独事件流式返回，前端用可折叠面板展示。
 6. **联网搜索**：独立开关。开启后先调用 Tavily 检索，把整理后的结果和编号注入上下文，回答标注引用，前端展示来源卡片。
 7. **配置化与可测试**：DeepSeek、Tavily、MySQL 连接均通过后端环境变量配置；无真实 Key 时可用 Mock 提供方跑通全部自动化测试和浏览器验证。
@@ -281,8 +281,8 @@ ACCESS_TOKEN_EXPIRE_MINUTES=10080
 LLM_PROVIDER=deepseek              # deepseek | mock
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_API_KEY=
-DEEPSEEK_MODEL_FLASH=deepseek-v4.1-flash
-DEEPSEEK_MODEL_PRO=deepseek-v-Pro
+DEEPSEEK_MODEL_FLASH=deepseek-flash
+DEEPSEEK_MODEL_PRO=deepseek-v4-pro
 DEEPSEEK_THINKING_BODY={"thinking":{"type":"enabled"}}
 CHAT_CONTEXT_MESSAGES=20
 
@@ -406,7 +406,7 @@ class LLMProvider(Protocol):
 - **MockLLMProvider**：不发网络请求。按顺序产出：
   - `thinking=true` 时先产出两段固定思考文本（包含“正在分析问题”与“组织回答结构”）；
   - 再分段产出 Markdown 正文，包含一段中文说明、用户输入回显、二级标题、列表、行内代码、一个 ```python 代码块和表格，用于验证 Markdown 流式渲染；
-  - 正文中回显当前模型显示名（`deepseek-v4.1-flash` 或 `deepseek-v-Pro`），用于 E2E 断言模型切换；
+  - 正文中回显当前模型显示名（`deepseek-flash` 或 `deepseek-v4-pro`），用于 E2E 断言模型切换；
   - E2E/开发设置 `MOCK_STREAM_DELAY_MS=0` 默认不延迟；本地手动演示可用 `MOCK_STREAM_DELAY_MS=15` 观察流式效果。
 
 **Search 接口（`app/services/search/base.py`）**
@@ -476,7 +476,7 @@ URL：...
   - 助手错误：若已有部分内容，保留内容并在下方显示红色错误提示；若尚无内容，在助手位置显示错误卡片。
 - 输入区（Composer）：
   - 自适应高度 textarea（最多约 200px）；`Enter` 发送、`Shift+Enter` 换行；发送中按钮变为“停止”（方形图标），点击后先调用取消接口等待后端保存已生成部分，再 `AbortController.abort()` 并标记为已停止。
-  - 底部工具行：模型下拉（显示 `deepseek-v4.1-flash`、`deepseek-v-Pro`，选择持久化到 `localStorage["deepseek_model"]`，默认 `flash`）；“深度思考”开关；“联网搜索”开关（含地球图标）。生成中禁用模型切换和两个开关，但允许停止、切换其他会话或新建对话（切换前先中止当前流）。
+  - 底部工具行：模型下拉（显示 `deepseek-flash`、`deepseek-v4-pro`，选择持久化到 `localStorage["deepseek_model"]`，默认 `flash`）；“深度思考”开关；“联网搜索”开关（含地球图标）。生成中禁用模型切换和两个开关，但允许停止、切换其他会话或新建对话（切换前先中止当前流）。
   - 空输入或纯空白不可发送。
 - 自动滚动：流式输出时若用户停留在底部附近则自动跟随；用户主动向上滚动后停止强制滚动。
 - 删除/重命名：重命名使用弹窗内联输入并校验 1–100 字符；删除使用确认弹窗；失败展示 toast/内联错误，不破坏当前列表。
@@ -533,7 +533,7 @@ URL：...
 
 1. 注册 → 自动进入聊天 → 退出 → 错误密码提示 → 正确登录；
 2. 新建对话 → 发送消息 → 流式 Markdown 渲染 → 代码块复制 → 刷新后消息仍在；
-3. 切换 `deepseek-v-Pro` → 回复中回显模型名；再次发送使用 Pro；
+3. 切换 `deepseek-v4-pro` → 回复中回显模型名；再次发送使用 Pro；
 4. 开启深度思考 → 思考面板出现且可折叠，面板内文字可见；
 5. 开启联网搜索 → 来源卡片出现且链接正确；
 6. 停止生成 / 或慢速 Mock 下中止（可选，通过 `MOCK_STREAM_DELAY_MS` 配置）；
@@ -600,8 +600,8 @@ main（仅一次空初始提交，之后只读）
 
 ## 11. 遗留假设与风险
 
-1. **真实模型接口未核实**：`deepseek-v4.1-flash`、`deepseek-v-Pro` 与深度思考参数按用户给出的名称和可配置字段实现，默认假设为 OpenAI 兼容接口。风险由适配层、`.env` 配置和协议级 Mock 测试缓解；拿到真实接口文档后只需调整配置或少量解析逻辑。
+1. **真实模型接口**：已用实际 Key 核实 DeepSeek `/models` 返回 `deepseek-flash`、`deepseek-v4-pro`，流式 `/chat/completions` 与 `{"thinking":{"type":"enabled"}}` 均可用；早期需求中的 `deepseek-v4.1-flash` / `deepseek-v-Pro` 不是有效 API 模型名，已更正为真实模型 ID。Tavily 真实搜索仍待 Key 冒烟验证。
 2. **MySQL 5.7 环境**：用户需启动 phpStudy MySQL 并创建 `deepseek_chat`、`deepseek_chat_test` 两个 `utf8mb4` 数据库；未启动时后端与后端测试无法运行。
 3. **“无 bug”表述**：通过自动化测试和真实浏览器 E2E 覆盖需求场景，但不能保证不存在未覆盖的缺陷；真实上游接口质量也受外部服务影响。
-4. **本地浏览器测试依赖**：Playwright 需要下载 Chromium，如网络受限需用户协助配置镜像或改用本机已安装浏览器。
+4. **本地浏览器测试依赖**：Playwright E2E 使用系统 Microsoft Edge（`channel: "msedge"`），需本机安装 Edge；如需 Chromium 可修改配置并执行 `npx playwright install chromium`。
 5. **安全边界**：JWT 存于 `localStorage`、无速率限制，属于本地演示级安全设计，不适用于公网生产部署。

@@ -6,8 +6,8 @@ import Composer from "../src/components/chat/Composer";
 import type { ModelKey } from "../src/types";
 
 const models: { key: ModelKey; name: string }[] = [
-  { key: "flash", name: "deepseek-v4.1-flash" },
-  { key: "pro", name: "deepseek-v-Pro" },
+  { key: "flash", name: "deepseek-flash" },
+  { key: "pro", name: "deepseek-v4-pro" },
 ];
 
 function renderComposer(overrides: Partial<ComponentProps<typeof Composer>> = {}) {

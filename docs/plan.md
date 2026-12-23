@@ -79,7 +79,7 @@ git merge --no-ff feature/docs-vibe-coding -m "merge: feature/docs-vibe-coding i
 - `app.db.session.engine`、`SessionLocal`。
 - `app.core.deps.get_db() -> Iterator[Session]`（任务 2 加入）。
 - `app.models`：`User`、`Conversation`、`Message`，表名 `users`、`conversations`、`messages`，字段按设计 §7.2。
-- `GET /api/health -> {"status": "ok"}`；`GET /api/config -> {"models":[{"key":"flash","name":"deepseek-v4.1-flash"},{"key":"pro","name":"deepseek-v-Pro"}],"llm_mode":"mock","search_mode":"mock","search_available":true}`。
+- `GET /api/health -> {"status": "ok"}`；`GET /api/config -> {"models":[{"key":"flash","name":"deepseek-flash"},{"key":"pro","name":"deepseek-v4-pro"}],"llm_mode":"mock","search_mode":"mock","search_available":true}`。
 - 前端 `App` 只含 `<Routes>`（不含 `BrowserRouter`），`main.tsx` 负责包 `BrowserRouter`。
 
 - [ ] **步骤 1：创建分支并确认 MySQL 测试库可用**
@@ -165,7 +165,7 @@ def client():
 
 `test_meta.py` 测试：
 - `test_health_returns_ok`：`GET /api/health` 返回 200 与 `{"status":"ok"}`。
-- `test_public_config_has_models_and_no_secrets`：`GET /api/config` 返回 200；`models` 等于 `[{"key":"flash","name":"deepseek-v4.1-flash"},{"key":"pro","name":"deepseek-v-Pro"}]`；`llm_mode=="mock"`、`search_mode=="mock"`、`search_available is True`；响应文本不含 `api_key`、`secret`、`sk-`、`tvly-` 等敏感键名或值。
+- `test_public_config_has_models_and_no_secrets`：`GET /api/config` 返回 200；`models` 等于 `[{"key":"flash","name":"deepseek-flash"},{"key":"pro","name":"deepseek-v4-pro"}]`；`llm_mode=="mock"`、`search_mode=="mock"`、`search_available is True`；响应文本不含 `api_key`、`secret`、`sk-`、`tvly-` 等敏感键名或值。
 - `test_initial_migration_creates_tables`：`inspect(engine).get_table_names()` 包含 `users`、`conversations`、`messages`、`alembic_version`。
 
 运行：
@@ -608,8 +608,8 @@ cd frontend && npm install react-markdown remark-gfm highlight.js
 - `test_missing_api_key_raises_llm_error`：Key 为空时抛 `LLMError`，消息含“未配置 DeepSeek API Key”。
 
 `backend/tests/test_chat_stream.py`：
-- `test_stream_returns_title_content_done_and_persists`：注册用户 → 创建会话 → `client.stream("POST", f"/api/conversations/{cid}/messages/stream", json={"content":"你好","model":"flash"}, headers=headers)`；解析所有 `data:` JSON；事件顺序为 `title` → 若干 `content` → `done`；`title=="你好"`；拼接 `content` 包含 `deepseek-v4.1-flash`、```python 代码块和表格；DB 中最后一条消息 `role=="assistant"`、`status=="completed"`、`model_key=="flash"`、`thinking_enabled==0`、`web_search_enabled==0`、`content` 等于拼接文本、`reasoning is None`；会话标题变为“你好”；`GET /api/conversations/{cid}` 返回 2 条消息且顺序为 user、assistant。
-- `test_model_pro_is_used_when_selected`：请求 `model:"pro"`，响应正文含 `deepseek-v-Pro`，保存消息 `model_key=="pro"`。
+- `test_stream_returns_title_content_done_and_persists`：注册用户 → 创建会话 → `client.stream("POST", f"/api/conversations/{cid}/messages/stream", json={"content":"你好","model":"flash"}, headers=headers)`；解析所有 `data:` JSON；事件顺序为 `title` → 若干 `content` → `done`；`title=="你好"`；拼接 `content` 包含 `deepseek-flash`、```python 代码块和表格；DB 中最后一条消息 `role=="assistant"`、`status=="completed"`、`model_key=="flash"`、`thinking_enabled==0`、`web_search_enabled==0`、`content` 等于拼接文本、`reasoning is None`；会话标题变为“你好”；`GET /api/conversations/{cid}` 返回 2 条消息且顺序为 user、assistant。
+- `test_model_pro_is_used_when_selected`：请求 `model:"pro"`，响应正文含 `deepseek-v4-pro`，保存消息 `model_key=="pro"`。
 - `test_long_first_message_auto_title_truncates`：内容 40 个 `a`，标题事件与 DB 标题均为前 30 个 `a` + `…`。
 - `test_custom_title_is_not_overwritten`：先 PATCH 标题为“自定义”，再发消息，不出现 `title` 事件且标题保持“自定义”。
 - `test_blank_content_rejected`：`content:"   "` 返回 422 且消息数为 0；`model:"other"` 返回 422；`content` 长 8001 返回 422。
@@ -849,7 +849,7 @@ git switch dev && git switch -c feature/deep-thinking
 - `test_parses_reasoning_content_and_reasoning_fallback`：SSE delta 依次含 `reasoning_content:"思"`、`reasoning:"考"`、`content:"答"`；产出 `[StreamChunk("reasoning","思"), StreamChunk("reasoning","考"), StreamChunk("content","答")]`。
 
 在 `test_chat_stream.py` 中更新旧请求默认可不带 `thinking`（默认 false），并新增：
-- `test_deep_thinking_streams_reasoning_then_content`：请求 `thinking:true`；事件先出现若干 `reasoning`，之后出现 `content`，二者 `text` 拼接后 reasoning 含“正在分析问题”且 content 含 `deepseek-v4.1-flash`；保存的助手消息 `reasoning` 等于拼接思考文本、`thinking_enabled==1`、`status=="completed"`；`GET /api/conversations/{id}` 返回该消息含相同 `reasoning`。
+- `test_deep_thinking_streams_reasoning_then_content`：请求 `thinking:true`；事件先出现若干 `reasoning`，之后出现 `content`，二者 `text` 拼接后 reasoning 含“正在分析问题”且 content 含 `deepseek-flash`；保存的助手消息 `reasoning` 等于拼接思考文本、`thinking_enabled==1`、`status=="completed"`；`GET /api/conversations/{id}` 返回该消息含相同 `reasoning`。
 - `test_thinking_false_has_no_reasoning_events`：事件无 `reasoning`，保存消息 `reasoning is None`、`thinking_enabled==0`。
 - `test_thinking_only_response_is_treated_as_empty_error`：override 提供方为产出 `StreamChunk("reasoning","只有思考")` 后结束；事件含 `reasoning` 与 `error`（“模型未返回内容，请稍后重试”）；不保存 assistant 消息。
 - `test_reasoning_is_excluded_from_followup_context`：先开深度思考完成一轮，再发一条普通消息（捕获假提供方）；断言第二轮 `messages` 中历史 assistant 仅有 `content` 且 `ChatMessage` 无 reasoning 字段/不包含思考文本。
@@ -1114,10 +1114,10 @@ export async function sendMessage(page: Page, text: string): Promise<void> {
 - `注册、退出、错误密码与重新登录`：注册新用户 → URL `/chat`，页面可见欢迎语“今天想聊点什么？”与用户名；点击“退出登录” → 跳 `/login`；输入用户名 + `wrong123` 点击“登录” → 显示“用户名或密码错误”；改为 `secret123` 登录 → 进入 `/chat`。
 
 `e2e/chat.spec.ts`（每个测试独立注册新用户）：
-- `流式 Markdown 渲染与刷新恢复`：发送“你好，介绍一下流式渲染” → 等待助手消息出现 `deepseek-v4.1-flash`、标题“关于”和代码块中的 `def hello`；`getByRole("button", { name: "复制代码" })` 存在；`page.reload()` 后消息与代码块仍在。
-- `模型切换为 Pro`：`getByLabel("选择模型")` `selectOption("pro")`；发送“测试模型” → 等待助手正文含 `deepseek-v-Pro`；刷新后仍含 `deepseek-v-Pro`。
+- `流式 Markdown 渲染与刷新恢复`：发送“你好，介绍一下流式渲染” → 等待助手消息出现 `deepseek-flash`、标题“关于”和代码块中的 `def hello`；`getByRole("button", { name: "复制代码" })` 存在；`page.reload()` 后消息与代码块仍在。
+- `模型切换为 Pro`：`getByLabel("选择模型")` `selectOption("pro")`；发送“测试模型” → 等待助手正文含 `deepseek-v4-pro`；刷新后仍含 `deepseek-v4-pro`。
 - `深度思考面板`：点击 `getByRole("button", { name: "深度思考" })`（断言 `aria-pressed="true"`）；发送“思考一下” → 等待“已深度思考”出现；面板内“正在分析问题”可见；点击“已深度思考”后该文本不可见，再次点击恢复。
-- `联网搜索来源`：点击“联网搜索”（`aria-pressed="true"`）；发送“今天有什么新闻” → 等待“参考来源”出现，链接 `https://example.com/mock-1` 可见且 `target="_blank"`；助手正文含 `deepseek-v4.1-flash`。
+- `联网搜索来源`：点击“联网搜索”（`aria-pressed="true"`）；发送“今天有什么新闻” → 等待“参考来源”出现，链接 `https://example.com/mock-1` 可见且 `target="_blank"`；助手正文含 `deepseek-flash`。
 - `停止生成保留部分内容`：在输入框输入长问题并回车后，立即等待 `getByRole("button", { name: "停止生成" })` 并点击；断言页面最终出现“已停止生成”，助手区域仍有部分正文（non-empty）；等待约 1000ms 后刷新页面，仍能看到该用户消息与已停止的部分回答及“已停止生成”（后端保存状态为 `stopped`；若 Mock 流在点击前已结束，可调大 `MOCK_STREAM_DELAY_MS` 至 40 重新运行，不得删除该测试）。
 
 `e2e/conversations.spec.ts`：
@@ -1185,7 +1185,7 @@ git status --short --branch
 - [ ] `GET /api/health`、注册、登录、`/me` 正常。
 - [ ] 会话新建、列表、自动标题、重命名、删除、历史恢复正常，越权返回 404。
 - [ ] 对话以 SSE 流式返回，前端逐块渲染 Markdown，代码块可复制，刷新后保留。
-- [ ] `deepseek-v4.1-flash` 与 `deepseek-v-Pro` 可切换，消息记录实际模型。
+- [ ] `deepseek-flash` 与 `deepseek-v4-pro` 可切换，消息记录实际模型。
 - [ ] 深度思考开启时先流式展示思考内容，面板可折叠，历史消息可展开查看。
 - [ ] 联网搜索开启时展示 Tavily/Mock 来源卡片；失败时提示并继续回答。
 - [ ] 停止生成后保留部分内容并标记“已停止生成”，刷新不丢已保存部分。
