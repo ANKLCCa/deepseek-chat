@@ -9,7 +9,7 @@ test("流式 Markdown 渲染与刷新恢复", async ({ page }) => {
   await expect(heading).toBeVisible();
   await waitForTurnDone(page);
   const body = page.locator(".markdown-body").last();
-  await expect(body).toContainText("deepseek-v4.1-flash");
+  await expect(body).toContainText("deepseek-flash");
   await expect(page.locator("pre code")).toContainText("def hello");
   await expect(page.getByRole("button", { name: "复制代码" })).toBeVisible();
 
@@ -27,17 +27,17 @@ test("模型切换为 Pro 并持久化", async ({ page }) => {
   const heading = page.getByRole("heading", { name: /关于「测试模型」的回答/ });
   await expect(heading).toBeVisible();
   await waitForTurnDone(page);
-  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-v-Pro");
+  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-v4-pro");
 
   await page.reload();
   await expect(page.getByRole("heading", { name: /关于「测试模型」的回答/ })).toBeVisible();
-  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-v-Pro");
+  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-v4-pro");
   await expect(page.getByLabel("选择模型")).toHaveValue("pro");
 
   await sendMessage(page, "再问一次");
   await expect(page.getByRole("heading", { name: /关于「再问一次」的回答/ })).toBeVisible();
   await waitForTurnDone(page);
-  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-v-Pro");
+  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-v4-pro");
 });
 
 test("深度思考面板流式展开并可折叠", async ({ page }) => {
@@ -77,7 +77,7 @@ test("联网搜索展示参考来源", async ({ page }) => {
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", "https://example.com/mock-1");
   await expect(link).toHaveAttribute("target", "_blank");
-  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-v4.1-flash");
+  await expect(page.locator(".markdown-body").last()).toContainText("deepseek-flash");
 });
 
 test("停止生成保留部分内容", async ({ page }) => {

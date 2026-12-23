@@ -51,8 +51,8 @@ test("authenticated /chat shows welcome and new chat entry", async () => {
       if (url.endsWith("/config")) {
         return jsonResponse({
           models: [
-            { key: "flash", name: "deepseek-v4.1-flash" },
-            { key: "pro", name: "deepseek-v-Pro" },
+            { key: "flash", name: "deepseek-flash" },
+            { key: "pro", name: "deepseek-v4-pro" },
           ],
           llm_mode: "mock",
           search_mode: "mock",
@@ -96,7 +96,7 @@ test("draft conversation creation failure shows retry and recovers", async () =>
       }
       if (url.endsWith("/config")) {
         return jsonResponse({
-          models: [{ key: "flash", name: "deepseek-v4.1-flash" }],
+          models: [{ key: "flash", name: "deepseek-flash" }],
           llm_mode: "mock",
           search_mode: "mock",
           search_available: true,

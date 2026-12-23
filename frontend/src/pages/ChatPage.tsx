@@ -17,8 +17,8 @@ import { ApiError } from "../lib/http";
 import type { Conversation, ModelKey, ModelOption, PublicConfig } from "../types";
 
 const DEFAULT_MODELS: ModelOption[] = [
-  { key: "flash", name: "deepseek-v4.1-flash" },
-  { key: "pro", name: "deepseek-v-Pro" },
+  { key: "flash", name: "deepseek-flash" },
+  { key: "pro", name: "deepseek-v4-pro" },
 ];
 
 export default function ChatPage() {

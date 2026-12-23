@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     llm_provider: Literal["deepseek", "mock"] = "deepseek"
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_api_key: str = ""
-    deepseek_model_flash: str = "deepseek-v4.1-flash"
-    deepseek_model_pro: str = "deepseek-v-Pro"
+    deepseek_model_flash: str = "deepseek-flash"
+    deepseek_model_pro: str = "deepseek-v4-pro"
     deepseek_thinking_body: str = '{"thinking":{"type":"enabled"}}'
     chat_context_messages: int = 20
     mock_stream_delay_ms: int = 0

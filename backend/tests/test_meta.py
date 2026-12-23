@@ -14,8 +14,8 @@ def test_public_config_has_models_and_no_secrets(client):
     assert r.status_code == 200
     data = r.json()
     assert data["models"] == [
-        {"key": "flash", "name": "deepseek-v4.1-flash"},
-        {"key": "pro", "name": "deepseek-v-Pro"},
+        {"key": "flash", "name": "deepseek-flash"},
+        {"key": "pro", "name": "deepseek-v4-pro"},
     ]
     assert data["llm_mode"] == "mock"
     assert data["search_mode"] == "mock"
