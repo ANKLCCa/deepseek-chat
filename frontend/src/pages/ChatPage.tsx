@@ -1,5 +1,5 @@
 import { Menu } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   createConversation,
@@ -37,6 +37,7 @@ export default function ChatPage() {
   );
   const [thinking, setThinking] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
+  const draftPromiseRef = useRef<Promise<Conversation> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,6 +58,31 @@ export default function ChatPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (activeId !== null) return;
+    let active = true;
+    if (!draftPromiseRef.current) {
+      draftPromiseRef.current = createConversation();
+    }
+    const promise = draftPromiseRef.current;
+    promise
+      .then((conv) => {
+        if (!active) return;
+        setConversations((prev) => [conv, ...prev.filter((c) => c.id !== conv.id)]);
+        navigate(`/chat/${conv.id}`, { replace: true });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setPageError(err instanceof ApiError ? err.message : "创建会话失败，请稍后重试");
+      })
+      .finally(() => {
+        if (draftPromiseRef.current === promise) draftPromiseRef.current = null;
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeId, navigate]);
 
   const { messages, isStreaming, loadingHistory, chatError, sendMessage, stop } = useChat({
     conversationId: activeId,
@@ -85,6 +111,7 @@ export default function ChatPage() {
   const models = config?.models?.length ? config.models : DEFAULT_MODELS;
   const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? "新对话";
   const visibleError = pageError ?? chatError;
+  const ready = activeId !== null;
   const showMessages = messages.length > 0 || loadingHistory;
 
   function handleModelChange(next: ModelKey) {
@@ -104,8 +131,11 @@ export default function ChatPage() {
   }
 
   function handleNew() {
-    navigate("/chat");
     setMobileOpen(false);
+    if (activeId !== null && messages.length === 0 && !isStreaming && activeTitle === "新对话") {
+      return;
+    }
+    navigate("/chat");
   }
 
   function handleLogout() {
@@ -147,7 +177,11 @@ export default function ChatPage() {
           </div>
         )}
 
-        {showMessages ? (
+        {!ready ? (
+          <section className="flex flex-1 items-center justify-center text-sm text-gray-400">
+            正在新建对话…
+          </section>
+        ) : showMessages ? (
           <MessageList
             messages={messages}
             isStreaming={isStreaming}
@@ -164,20 +198,22 @@ export default function ChatPage() {
           </section>
         )}
 
-        <div className="shrink-0 bg-white pt-2">
-          <Composer
-            isStreaming={isStreaming}
-            model={model}
-            models={models}
-            thinking={thinking}
-            webSearch={webSearch}
-            onModelChange={handleModelChange}
-            onThinkingChange={setThinking}
-            onWebSearchChange={setWebSearch}
-            onSend={(text) => void sendMessage(text, { model, thinking, webSearch })}
-            onStop={stop}
-          />
-        </div>
+        {ready && (
+          <div className="shrink-0 bg-white pt-2">
+            <Composer
+              isStreaming={isStreaming}
+              model={model}
+              models={models}
+              thinking={thinking}
+              webSearch={webSearch}
+              onModelChange={handleModelChange}
+              onThinkingChange={setThinking}
+              onWebSearchChange={setWebSearch}
+              onSend={(text) => void sendMessage(text, { model, thinking, webSearch })}
+              onStop={stop}
+            />
+          </div>
+        )}
       </main>
     </div>
   );

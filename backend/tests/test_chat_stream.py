@@ -343,3 +343,50 @@ def test_thinking_must_be_boolean(client):
     )
     assert r.status_code == 422
     assert messages_of(cid) == []
+
+
+def test_cancel_token_stops_stream_and_saves_partial(client):
+    from app.services.stream_cancel import register_cancel_token
+
+    uid, headers = register(client)
+    cid = create_conversation(client, headers)
+    with SessionLocal() as db:
+        prepared = prepare_chat(db, uid, cid, "长回答", "flash")
+
+    class EndlessProvider:
+        def stream_chat(self, *, model_key, messages, thinking=False):
+            while True:
+                yield StreamChunk("content", "片段")
+
+    token = register_cancel_token(cid)
+    events = stream_chat_events(prepared, EndlessProvider(), cancel_token=token)
+    assert json.loads(next(events)[5:].strip())["type"] == "title"
+    assert json.loads(next(events)[5:].strip()) == {"type": "content", "text": "片段"}
+
+    token.event.set()
+    remaining = list(events)
+    assert len(remaining) == 1
+    stopped_event = json.loads(remaining[0][5:].strip())
+    assert stopped_event["type"] == "stopped"
+    assert isinstance(stopped_event["message_id"], int)
+    assert token.done.is_set()
+
+    msgs = messages_of(cid)
+    assert [m.role for m in msgs] == ["user", "assistant"]
+    assert msgs[-1].status == "stopped"
+    assert msgs[-1].content == "片段"
+    assert stopped_event["message_id"] == msgs[-1].id
+
+    # 生成器结束后令牌已释放，空闲时取消返回 false
+    r = client.post(f"/api/conversations/{cid}/messages/cancel", headers=headers)
+    assert r.status_code == 200
+    assert r.json() == {"cancelled": False}
+
+
+def test_cancel_requires_ownership(client):
+    _, alice_headers = register(client, "alice")
+    _, bob_headers = register(client, "bob")
+    cid = create_conversation(client, alice_headers)
+    r = client.post(f"/api/conversations/{cid}/messages/cancel", headers=bob_headers)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "会话不存在"

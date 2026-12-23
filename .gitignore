@@ -9,3 +9,4 @@ frontend/playwright-report/
 *.pyc
 .DS_Store
 .superpowers/
+.idea/

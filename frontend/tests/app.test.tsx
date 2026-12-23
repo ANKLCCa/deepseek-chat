@@ -33,10 +33,17 @@ test("unauthenticated /chat redirects to login page", () => {
 
 test("authenticated /chat shows welcome and new chat entry", async () => {
   localStorage.setItem("deepseek_token", "t");
+  const draft = {
+    id: 1,
+    title: "新对话",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      const method = init?.method ?? "GET";
       if (url.endsWith("/auth/me")) {
         return jsonResponse({ id: 1, username: "alice", created_at: "2026-01-01T00:00:00Z" });
       }
@@ -51,7 +58,9 @@ test("authenticated /chat shows welcome and new chat entry", async () => {
           search_available: true,
         });
       }
+      if (url.endsWith("/conversations") && method === "POST") return jsonResponse(draft, 201);
       if (url.endsWith("/conversations")) return jsonResponse([]);
+      if (url.endsWith("/conversations/1")) return jsonResponse({ ...draft, messages: [] });
       return jsonResponse({ detail: "not found" }, 404);
     }),
   );
