@@ -1,8 +1,9 @@
 from fastapi import APIRouter
 
-from app.api.routes import auth, conversations, meta
+from app.api.routes import auth, chat, conversations, meta
 
 api_router = APIRouter()
 api_router.include_router(meta.router)
 api_router.include_router(auth.router)
 api_router.include_router(conversations.router)
+api_router.include_router(chat.router)

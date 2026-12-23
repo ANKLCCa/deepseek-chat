@@ -1,25 +1,40 @@
 import { Menu } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { listConversations, deleteConversation, getConversation, renameConversation } from "../api/conversations";
+import {
+  createConversation,
+  deleteConversation,
+  listConversations,
+  renameConversation,
+} from "../api/conversations";
 import { fetchPublicConfig } from "../api/meta";
+import Composer from "../components/chat/Composer";
+import MessageList from "../components/chat/MessageList";
 import Sidebar from "../components/layout/Sidebar";
 import { useAuth } from "../context/AuthContext";
+import { useChat } from "../hooks/useChat";
 import { ApiError } from "../lib/http";
-import type { Conversation, ConversationDetail, PublicConfig } from "../types";
+import type { Conversation, ModelKey, ModelOption, PublicConfig } from "../types";
+
+const DEFAULT_MODELS: ModelOption[] = [
+  { key: "flash", name: "deepseek-v4.1-flash" },
+  { key: "pro", name: "deepseek-v-Pro" },
+];
 
 export default function ChatPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { conversationId } = useParams();
-  const activeId = conversationId ? Number(conversationId) : null;
+  const activeId = conversationId && /^\d+$/.test(conversationId) ? Number(conversationId) : null;
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [loadedDetail, setLoadedDetail] = useState<ConversationDetail | null>(null);
+  const [model, setModel] = useState<ModelKey>(() =>
+    localStorage.getItem("deepseek_model") === "pro" ? "pro" : "flash",
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -41,32 +56,39 @@ export default function ChatPage() {
     };
   }, []);
 
-  useEffect(() => {
-    if (activeId === null) {
-      setLoadedDetail(null);
-      return;
-    }
-    let cancelled = false;
-    getConversation(activeId)
-      .then((detail) => {
-        if (!cancelled) setLoadedDetail(detail);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setLoadedDetail(null);
-        setPageError(err instanceof ApiError ? err.message : "加载会话失败，请稍后重试");
+  const { messages, isStreaming, loadingHistory, chatError, sendMessage, stop } = useChat({
+    conversationId: activeId,
+    onCreateConversation: createConversation,
+    onConversationCreated: (conv) => {
+      setConversations((prev) => [conv, ...prev.filter((c) => c.id !== conv.id)]);
+      navigate(`/chat/${conv.id}`, { replace: true });
+    },
+    onTitleUpdated: (id, title) => {
+      setConversations((prev) => {
+        const target = prev.find((c) => c.id === id);
+        if (!target) return prev;
+        return [{ ...target, title }, ...prev.filter((c) => c.id !== id)];
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeId]);
+    },
+    onTurnFinished: () => {
+      void listConversations()
+        .then(setConversations)
+        .catch(() => {});
+    },
+    onEnsureError: setPageError,
+  });
 
   if (!user) return null;
 
-  const activeTitle =
-    (loadedDetail?.id === activeId ? loadedDetail?.title : undefined) ??
-    conversations.find((c) => c.id === activeId)?.title ??
-    "新对话";
+  const models = config?.models?.length ? config.models : DEFAULT_MODELS;
+  const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? "新对话";
+  const visibleError = pageError ?? chatError;
+  const showMessages = messages.length > 0 || loadingHistory;
+
+  function handleModelChange(next: ModelKey) {
+    setModel(next);
+    localStorage.setItem("deepseek_model", next);
+  }
 
   async function handleRename(id: number, title: string) {
     const updated = await renameConversation(id, title);
@@ -104,7 +126,7 @@ export default function ChatPage() {
         onLogout={handleLogout}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-gray-100 px-4">
           <button
             type="button"
@@ -117,21 +139,39 @@ export default function ChatPage() {
           <h1 className="truncate text-base font-medium text-gray-900">{activeTitle}</h1>
         </header>
 
-        {pageError && (
+        {visibleError && (
           <div role="alert" className="mx-4 mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
-            {pageError}
+            {visibleError}
           </div>
         )}
 
-        <section className="flex flex-1 flex-col items-center justify-center px-4 text-center">
-          <h2 className="text-2xl font-semibold text-gray-900">今天想聊点什么？</h2>
-          <p className="mt-2 text-sm text-gray-500">与 DeepChat 开始一段新的对话。</p>
-          {config && (
+        {showMessages ? (
+          <MessageList
+            messages={messages}
+            isStreaming={isStreaming}
+            loading={loadingHistory}
+            models={models}
+          />
+        ) : (
+          <section className="flex flex-1 flex-col items-center justify-center px-4 text-center">
+            <h2 className="text-2xl font-semibold text-gray-900">今天想聊点什么？</h2>
+            <p className="mt-2 text-sm text-gray-500">与 DeepChat 开始一段新的对话。</p>
             <p className="mt-3 text-xs text-gray-400">
-              可用模型：{config.models.map((m) => m.name).join(" · ")}
+              可用模型：{models.map((item) => item.name).join(" · ")}
             </p>
-          )}
-        </section>
+          </section>
+        )}
+
+        <div className="shrink-0 bg-white pt-2">
+          <Composer
+            isStreaming={isStreaming}
+            model={model}
+            models={models}
+            onModelChange={handleModelChange}
+            onSend={(text) => void sendMessage(text, { model })}
+            onStop={stop}
+          />
+        </div>
       </main>
     </div>
   );
