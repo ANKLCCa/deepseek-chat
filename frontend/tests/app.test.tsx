@@ -1,12 +1,20 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { beforeEach, expect, test } from "vitest";
 import App from "../src/App";
+import { AuthProvider } from "../src/context/AuthContext";
 
-test("renders chat placeholder at /chat", () => {
+beforeEach(() => {
+  localStorage.clear();
+});
+
+test("unauthenticated /chat redirects to login page", () => {
   render(
-    <MemoryRouter initialEntries={["/chat"]}>
-      <App />
-    </MemoryRouter>,
+    <AuthProvider>
+      <MemoryRouter initialEntries={["/chat"]}>
+        <App />
+      </MemoryRouter>
+    </AuthProvider>,
   );
-  expect(screen.getByText("DeepChat")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "登录" })).toBeInTheDocument();
 });
